@@ -37,6 +37,18 @@ public final class SettingsViewModel {
             DockBadgeController.shared.includeSMSNotificationsFallback = includeSMSNotificationsInBadge
         }
     }
+    public var defaultLandingSection: DefaultLandingSection = .overview {
+        didSet {
+            guard !isMockMode, oldValue != defaultLandingSection else { return }
+            AppNavigationPreferences.shared.defaultLandingSection = defaultLandingSection
+        }
+    }
+    public var messagesFirstMode: Bool = false {
+        didSet {
+            guard !isMockMode, oldValue != messagesFirstMode else { return }
+            AppNavigationPreferences.shared.messagesFirstMode = messagesFirstMode
+        }
+    }
     public var isTailscaleDiscoveryEnabled: Bool = TailscaleDiscovery.isEnabled {
         didSet {
             guard !isMockMode, oldValue != isTailscaleDiscoveryEnabled else { return }
@@ -53,6 +65,8 @@ public final class SettingsViewModel {
         if !isMock {
             self.presentationMode = AppLifecycleController.shared.presentationMode
             self.includeSMSNotificationsInBadge = DockBadgeController.shared.includeSMSNotificationsFallback
+            self.defaultLandingSection = AppNavigationPreferences.shared.defaultLandingSection
+            self.messagesFirstMode = AppNavigationPreferences.shared.messagesFirstMode
             refresh()
             TetherService.shared.$tailscaleStatus
                 .receive(on: DispatchQueue.main)
@@ -65,6 +79,8 @@ public final class SettingsViewModel {
         guard !isMockMode else { return }
         self.presentationMode = AppLifecycleController.shared.presentationMode
         self.includeSMSNotificationsInBadge = DockBadgeController.shared.includeSMSNotificationsFallback
+        self.defaultLandingSection = AppNavigationPreferences.shared.defaultLandingSection
+        self.messagesFirstMode = AppNavigationPreferences.shared.messagesFirstMode
         self.deviceName = DeviceIdentity.shared.deviceName
         self.deviceId = DeviceIdentity.shared.deviceId
         self.certificateFingerprint = DeviceIdentity.shared.certificateFingerprint

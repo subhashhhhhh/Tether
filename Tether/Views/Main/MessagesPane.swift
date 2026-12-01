@@ -9,6 +9,8 @@ struct MessagesPane: View {
     @Bindable var device: DeviceViewModel
     /// Opens on a new message, for design snapshots.
     var startsComposing = false
+    @Binding var requestedThreadId: Int64?
+    @Binding var composeTrigger: UUID?
     @State private var selectedThreadId: Int64?
     @State private var searchText = ""
     @State private var isComposing = false
@@ -20,6 +22,18 @@ struct MessagesPane: View {
     @State private var pendingRecipient: String?
     /// True only when this view lives in a visible, non-miniaturized key window while Tether is active.
     @State private var isActivelyViewed = false
+
+    init(
+        device: DeviceViewModel,
+        startsComposing: Bool = false,
+        requestedThreadId: Binding<Int64?> = .constant(nil),
+        composeTrigger: Binding<UUID?> = .constant(nil)
+    ) {
+        self.device = device
+        self.startsComposing = startsComposing
+        self._requestedThreadId = requestedThreadId
+        self._composeTrigger = composeTrigger
+    }
 
     private var filteredThreads: [SMSConversation] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -36,55 +50,76 @@ struct MessagesPane: View {
     }
 
     var body: some View {
-        if device.smsThreads.isEmpty {
-            ContentUnavailableView {
-                Label("No Conversations", systemImage: "message")
-            } description: {
-                Text("Text messages sync from \(device.name). Make sure KDE Connect has SMS permission on the phone.")
-            } actions: {
-                Button("Sync Messages") { device.refreshMessages() }
-            }
-            .task { device.refreshMessages() }
-        } else {
-            HStack(spacing: 0) {
-                threadList
-                    .frame(width: 280)
-                Divider()
-                Group {
-                    if isComposing && selectedThreadId == Self.draftTag {
-                        NewConversationView(device: device, onSent: { number in
-                            pendingRecipient = number
-                            selectPendingThread()
-                        }, onCancel: cancelComposing)
-                    } else if let selectedThread {
-                        ConversationView(thread: selectedThread, device: device)
-                            .id(selectedThread.id)
-                    } else {
-                        ContentUnavailableView("No Conversation Selected", systemImage: "bubble.left.and.bubble.right")
+        Group {
+            if device.smsThreads.isEmpty && !isComposing {
+                ContentUnavailableView {
+                    Label("No Conversations", systemImage: "message")
+                } description: {
+                    Text("Text messages sync from \(device.name). Make sure KDE Connect has SMS permission on the phone.")
+                } actions: {
+                    HStack(spacing: 12) {
+                        Button("New Message") { startComposing() }
+                        Button("Sync Messages") { device.refreshMessages() }
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .task { device.refreshMessages() }
+            } else {
+                HStack(spacing: 0) {
+                    threadList
+                        .frame(width: 280)
+                    Divider()
+                    Group {
+                        if isComposing && selectedThreadId == Self.draftTag {
+                            NewConversationView(device: device, onSent: { number in
+                                pendingRecipient = number
+                                selectPendingThread()
+                            }, onCancel: cancelComposing)
+                        } else if let selectedThread {
+                            ConversationView(thread: selectedThread, device: device)
+                                .id(selectedThread.id)
+                        } else {
+                            ContentUnavailableView("No Conversation Selected", systemImage: "bubble.left.and.bubble.right")
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .onAppear {
+                    if selectedThreadId == nil && !isComposing {
+                        selectedThreadId = device.smsThreads.first?.id
+                    }
+                    if startsComposing { startComposing() }
+                    markSelectedThreadReadIfActivelyViewed()
+                }
+                .onChange(of: selectedThreadId) {
+                    guard let selectedThreadId, selectedThreadId != Self.draftTag else { return }
+                    // Choosing a conversation leaves the new message.
+                    isComposing = false
+                    device.openThread(selectedThreadId)
+                    markSelectedThreadReadIfActivelyViewed()
+                }
+                .onChange(of: device.smsThreads) {
+                    selectPendingThread()
+                    markSelectedThreadReadIfActivelyViewed()
+                }
+                .onChange(of: isActivelyViewed) {
+                    markSelectedThreadReadIfActivelyViewed()
+                }
+                .background(MessagesVisibilityObserver(isActivelyViewed: $isActivelyViewed))
             }
-            .onAppear {
-                if selectedThreadId == nil { selectedThreadId = device.smsThreads.first?.id }
-                if startsComposing { startComposing() }
-                markSelectedThreadReadIfActivelyViewed()
+        }
+        .onChange(of: composeTrigger, initial: true) {
+            if composeTrigger != nil {
+                startComposing()
+                composeTrigger = nil
             }
-            .onChange(of: selectedThreadId) {
-                guard let selectedThreadId, selectedThreadId != Self.draftTag else { return }
-                // Choosing a conversation leaves the new message.
+        }
+        .onChange(of: requestedThreadId, initial: true) {
+            if let targetThreadId = requestedThreadId {
                 isComposing = false
-                device.openThread(selectedThreadId)
-                markSelectedThreadReadIfActivelyViewed()
+                selectedThreadId = targetThreadId
+                device.openThread(targetThreadId)
+                requestedThreadId = nil
             }
-            .onChange(of: device.smsThreads) {
-                selectPendingThread()
-                markSelectedThreadReadIfActivelyViewed()
-            }
-            .onChange(of: isActivelyViewed) {
-                markSelectedThreadReadIfActivelyViewed()
-            }
-            .background(MessagesVisibilityObserver(isActivelyViewed: $isActivelyViewed))
         }
     }
 
@@ -142,8 +177,7 @@ struct MessagesPane: View {
                 .buttonStyle(.borderless)
                 .font(.title3)
                 .padding(.trailing, 10)
-                .help("New Message")
-                .keyboardShortcut("n", modifiers: .command)
+                .help("New Message (⌘N)")
             }
 
             List(selection: $selectedThreadId) {

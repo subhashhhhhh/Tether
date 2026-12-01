@@ -12,10 +12,30 @@ struct DeviceDetailView: View {
     @Bindable var device: DeviceViewModel
     let appModel: TetherAppModel
     let section: DeviceSection
+    @Binding var requestedThreadId: Int64?
+    @Binding var composeTrigger: UUID?
     let onSelectSection: (DeviceSection) -> Void
     let onConnectByIP: () -> Void
 
     @State private var isDropTargeted = false
+
+    init(
+        device: DeviceViewModel,
+        appModel: TetherAppModel,
+        section: DeviceSection,
+        requestedThreadId: Binding<Int64?> = .constant(nil),
+        composeTrigger: Binding<UUID?> = .constant(nil),
+        onSelectSection: @escaping (DeviceSection) -> Void,
+        onConnectByIP: @escaping () -> Void
+    ) {
+        self.device = device
+        self.appModel = appModel
+        self.section = section
+        self._requestedThreadId = requestedThreadId
+        self._composeTrigger = composeTrigger
+        self.onSelectSection = onSelectSection
+        self.onConnectByIP = onConnectByIP
+    }
 
     var body: some View {
         Group {
@@ -71,7 +91,13 @@ struct DeviceDetailView: View {
 
             switch section {
             case .overview: OverviewPane(device: device, onSelectSection: onSelectSection)
-            case .messages: MessagesPane(device: device)
+            case .messages:
+                MessagesPane(
+                    device: device,
+                    requestedThreadId: $requestedThreadId,
+                    composeTrigger: $composeTrigger
+                )
+                .id(device.id)
             case .notifications: NotificationsPane(device: device)
             case .files: FilesPane(device: device)
             case .commands: CommandsPane(device: device)

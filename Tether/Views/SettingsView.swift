@@ -284,6 +284,16 @@ private struct GeneralSettings: View {
             }
 
             Section {
+                Toggle(isOn: $viewModel.messagesFirstMode) {
+                    Text("Messages-first mode")
+                    Text("Open directly to Messages when launching or clicking Tether in the Dock while the main window is closed.")
+                }
+                Picker("Default landing page", selection: $viewModel.defaultLandingSection) {
+                    ForEach(DefaultLandingSection.allCases) { landing in
+                        Text(landing.title).tag(landing)
+                    }
+                }
+                .disabled(viewModel.messagesFirstMode)
                 Toggle(isOn: $viewModel.includeSMSNotificationsInBadge) {
                     Text("Include unread Messages app notifications in badge")
                     Text("Fallback estimate for RCS or messages not yet synced over SMS. Reading a thread clears Tether's badge locally on this Mac; Android does not allow KDE Connect to mark SMS read remotely.")

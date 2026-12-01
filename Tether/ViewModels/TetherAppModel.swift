@@ -38,6 +38,7 @@ public final class TetherAppModel {
     public var isShowingConnectByIP = false
     public var isRunning: Bool = false
     public var notificationAuthStatus: UNAuthorizationStatus = .authorized
+    public var pendingRoute: MainWindowRoute?
 
     public var isNotificationPermissionDenied: Bool {
         notificationAuthStatus == .denied
@@ -90,6 +91,9 @@ public final class TetherAppModel {
         if !isMock {
             DockBadgeController.shared.onPreferenceChange = { [weak self] in
                 self?.updateDevicePluginStates()
+            }
+            AppLifecycleController.shared.dockMenuBuilder = { [weak self] in
+                self?.buildDockMenu()
             }
             setupLiveSubscriptions()
             rebuildDeviceLists()
@@ -429,6 +433,126 @@ public final class TetherAppModel {
         if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    // MARK: - Navigation & Dock Menu
+
+    public func openMessages(deviceId: String? = nil, threadId: Int64? = nil) {
+        let targetId = resolvedTargetDeviceId(preferred: deviceId)
+        if let targetId { selectedDeviceId = targetId }
+        pendingRoute = MainWindowRoute(
+            deviceId: targetId,
+            section: .messages,
+            threadId: threadId,
+            startComposing: false
+        )
+    }
+
+    public func openNewMessage(deviceId: String? = nil) {
+        let targetId = resolvedTargetDeviceId(preferred: deviceId)
+        if let targetId { selectedDeviceId = targetId }
+        pendingRoute = MainWindowRoute(
+            deviceId: targetId,
+            section: .messages,
+            threadId: nil,
+            startComposing: true
+        )
+    }
+
+    public func openDashboard(deviceId: String? = nil, section: DeviceSection = .overview) {
+        let targetId = resolvedTargetDeviceId(preferred: deviceId)
+        if let targetId { selectedDeviceId = targetId }
+        pendingRoute = MainWindowRoute(
+            deviceId: targetId,
+            section: section,
+            threadId: nil,
+            startComposing: false
+        )
+    }
+
+    public func applyNavigationIntent(_ intent: MessagingNavigationIntent) {
+        switch intent {
+        case .openMessages(let deviceId, let threadId):
+            openMessages(deviceId: deviceId, threadId: threadId)
+        case .composeNewMessage(let deviceId):
+            openNewMessage(deviceId: deviceId)
+        case .openDashboard(let deviceId, let section):
+            openDashboard(deviceId: deviceId, section: section)
+        }
+    }
+
+    public func routeForWindowOpen(
+        forReopen: Bool,
+        preferences: AppNavigationPreferences? = nil
+    ) -> MainWindowRoute {
+        let prefs = preferences ?? .shared
+        return MainWindowRoute(
+            deviceId: selectedDeviceId ?? primaryDevice?.id,
+            section: prefs.resolveSection(forReopen: forReopen)
+        )
+    }
+
+    private func resolvedTargetDeviceId(preferred: String?) -> String? {
+        if let preferred, allDevices.contains(where: { $0.id == preferred }) {
+            return preferred
+        }
+        return primaryDevice?.id ?? selectedDeviceId
+    }
+
+    public func buildDockMenu() -> NSMenu {
+        let menu = NSMenu()
+        let hasConnectedDevice = primaryDevice != nil
+
+        let messagesItem = NSMenuItem(title: "Open Messages", action: #selector(DockMenuHandler.openMessages), keyEquivalent: "")
+        messagesItem.target = dockMenuHandler
+        menu.addItem(messagesItem)
+
+        let newMessageItem = NSMenuItem(title: "New Message", action: #selector(DockMenuHandler.newMessage), keyEquivalent: "")
+        newMessageItem.target = dockMenuHandler
+        newMessageItem.isEnabled = hasConnectedDevice
+        menu.addItem(newMessageItem)
+
+        let dashboardItem = NSMenuItem(title: "Open Dashboard", action: #selector(DockMenuHandler.openDashboard), keyEquivalent: "")
+        dashboardItem.target = dockMenuHandler
+        menu.addItem(dashboardItem)
+
+        menu.addItem(.separator())
+
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(DockMenuHandler.openSettings), keyEquivalent: "")
+        settingsItem.target = dockMenuHandler
+        menu.addItem(settingsItem)
+
+        return menu
+    }
+
+    @ObservationIgnored private lazy var dockMenuHandler = DockMenuHandler(appModel: self)
+}
+
+@MainActor
+private final class DockMenuHandler: NSObject {
+    weak var appModel: TetherAppModel?
+
+    init(appModel: TetherAppModel) {
+        self.appModel = appModel
+    }
+
+    @objc func openMessages() {
+        appModel?.openMessages()
+        AppLifecycleController.shared.requestOpenMainWindow(forReopen: false)
+    }
+
+    @objc func newMessage() {
+        appModel?.openNewMessage()
+        AppLifecycleController.shared.requestOpenMainWindow(forReopen: false)
+    }
+
+    @objc func openDashboard() {
+        appModel?.openDashboard(section: .overview)
+        AppLifecycleController.shared.requestOpenMainWindow(forReopen: false)
+    }
+
+    @objc func openSettings() {
+        AppLifecycleController.shared.requestOpenSettings()
     }
 }
 

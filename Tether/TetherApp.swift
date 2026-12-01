@@ -101,7 +101,10 @@ struct TetherApp: App {
         let controller = lifecycle
         DispatchQueue.main.async {
             if controller.openMainWindowAction == nil {
-                controller.openMainWindowAction = { _ in
+                controller.openMainWindowAction = { forReopen in
+                    if model.pendingRoute == nil {
+                        model.pendingRoute = model.routeForWindowOpen(forReopen: forReopen)
+                    }
                     openWin(id: "main")
                 }
             }
