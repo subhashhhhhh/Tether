@@ -10,6 +10,7 @@ struct TetherApp: App {
     @NSApplicationDelegateAdaptor(TetherAppDelegate.self) private var appDelegate
     @State private var appModel: TetherAppModel
     @State private var lifecycle = AppLifecycleController.shared
+    @State private var menuBarPrefs = MenuBarMessagingPreferences.shared
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
 
@@ -69,9 +70,14 @@ struct TetherApp: App {
     var body: some Scene {
         let _ = configureLifecycleBridgesIfNeeded()
 
-        MenuBarExtra("Tether", image: appModel.statusMenuBarImageName, isInserted: $lifecycle.showsMenuBarItem) {
+        MenuBarExtra(isInserted: $lifecycle.showsMenuBarItem) {
             MenuBarView(appModel: appModel)
                 .tetherMotionPreference()
+        } label: {
+            MenuBarStatusLabel(
+                imageName: appModel.statusMenuBarImageName,
+                unreadCount: menuBarPrefs.showMenuBarUnreadIndicator ? appModel.totalUnreadMessageCount : 0
+            )
         }
         .menuBarExtraStyle(.window)
 
@@ -123,5 +129,25 @@ struct TetherApp: App {
                 }
             }
         }
+    }
+}
+
+private struct MenuBarStatusLabel: View {
+    let imageName: String
+    let unreadCount: Int
+
+    private var badgeText: String? {
+        MenuBarMessagePreviewFormatter.menuBarBadgeText(unreadCount: unreadCount)
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(imageName)
+            if let badgeText {
+                Text(badgeText)
+                    .font(.caption.monospacedDigit().weight(.semibold))
+            }
+        }
+        .accessibilityLabel(unreadCount > 0 ? "Tether, \(unreadCount) unread messages" : "Tether")
     }
 }

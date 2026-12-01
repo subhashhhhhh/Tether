@@ -298,6 +298,19 @@ private struct GeneralSettings: View {
                     Text("Include unread Messages app notifications in badge")
                     Text("Fallback estimate for RCS or messages not yet synced over SMS. Reading a thread clears Tether's badge locally on this Mac; Android does not allow KDE Connect to mark SMS read remotely.")
                 }
+                Toggle(isOn: $viewModel.showMenuBarUnreadIndicator) {
+                    Text("Show unread count in menu bar")
+                    Text("Displays a discreet unread count beside Tether's menu bar icon.")
+                }
+                Toggle(isOn: $viewModel.showMenuBarRecentUnread) {
+                    Text("Show recent unread conversations in menu bar")
+                    Text("Adds a compact unread list with inline quick reply to the menu bar popover.")
+                }
+                Toggle(isOn: $viewModel.hideMenuBarMessagePreviews) {
+                    Text("Hide message previews in menu bar")
+                    Text("Hides sender names and message text in the menu bar popover.")
+                }
+                .disabled(!viewModel.showMenuBarRecentUnread)
             } header: {
                 Text("Messages")
             }

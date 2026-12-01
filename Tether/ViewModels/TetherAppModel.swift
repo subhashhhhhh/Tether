@@ -25,6 +25,13 @@ public struct PairRequestViewModel: Identifiable, Sendable {
     }
 }
 
+public struct UnreadThreadPreview: Identifiable {
+    public var id: String { "\(device.id):\(thread.threadId)" }
+    public let device: DeviceViewModel
+    public let thread: SMSConversation
+    public let unreadCount: Int
+}
+
 @Observable
 @MainActor
 public final class TetherAppModel {
@@ -47,6 +54,7 @@ public final class TetherAppModel {
     @ObservationIgnored private var cancellables = Set<AnyCancellable>()
     @ObservationIgnored private var deviceCache: [String: DeviceViewModel] = [:]
     @ObservationIgnored private var isMockMode: Bool = false
+    private var quickReplyDrafts: [String: String] = [:]
 
     /// Paired devices first (connected, then offline), as shown in the sidebar.
     public var pairedDevices: [DeviceViewModel] {
@@ -433,6 +441,61 @@ public final class TetherAppModel {
         if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    // MARK: - Menu Bar Unread & Quick Reply
+
+    public func recentUnreadConversations(limit: Int = 4) -> [UnreadThreadPreview] {
+        var results: [UnreadThreadPreview] = []
+        for device in connectedDevices {
+            for thread in device.smsThreads {
+                let unread = device.unreadCount(for: thread)
+                if unread > 0 {
+                    results.append(UnreadThreadPreview(device: device, thread: thread, unreadCount: unread))
+                }
+            }
+        }
+        results.sort { $0.thread.lastDate > $1.thread.lastDate }
+        return Array(results.prefix(max(0, limit)))
+    }
+
+    private static func quickReplyKey(deviceId: String, threadId: Int64) -> String {
+        "\(deviceId):\(threadId)"
+    }
+
+    public func quickReplyDraft(deviceId: String, threadId: Int64) -> String {
+        quickReplyDrafts[Self.quickReplyKey(deviceId: deviceId, threadId: threadId)] ?? ""
+    }
+
+    public func setQuickReplyDraft(_ text: String, deviceId: String, threadId: Int64) {
+        let key = Self.quickReplyKey(deviceId: deviceId, threadId: threadId)
+        if text.isEmpty {
+            quickReplyDrafts.removeValue(forKey: key)
+        } else {
+            quickReplyDrafts[key] = text
+        }
+    }
+
+    @discardableResult
+    public func sendQuickReply(deviceId: String, threadId: Int64) -> Bool {
+        let key = Self.quickReplyKey(deviceId: deviceId, threadId: threadId)
+        let rawText = quickReplyDrafts[key] ?? ""
+        let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty,
+              let device = connectedDevices.first(where: { $0.id == deviceId }),
+              let thread = device.smsThreads.first(where: { $0.threadId == threadId }),
+              !thread.addresses.isEmpty else {
+            return false
+        }
+        device.sendSMS(
+            to: thread.addresses,
+            message: text,
+            threadId: thread.threadId,
+            subId: device.defaultSIM(for: thread)
+        )
+        device.markThreadRead(thread.threadId)
+        quickReplyDrafts.removeValue(forKey: key)
+        return true
     }
 
     // MARK: - Navigation & Dock Menu

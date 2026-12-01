@@ -49,6 +49,24 @@ public final class SettingsViewModel {
             AppNavigationPreferences.shared.messagesFirstMode = messagesFirstMode
         }
     }
+    public var showMenuBarUnreadIndicator: Bool = true {
+        didSet {
+            guard !isMockMode, oldValue != showMenuBarUnreadIndicator else { return }
+            MenuBarMessagingPreferences.shared.showMenuBarUnreadIndicator = showMenuBarUnreadIndicator
+        }
+    }
+    public var showMenuBarRecentUnread: Bool = false {
+        didSet {
+            guard !isMockMode, oldValue != showMenuBarRecentUnread else { return }
+            MenuBarMessagingPreferences.shared.showMenuBarRecentUnread = showMenuBarRecentUnread
+        }
+    }
+    public var hideMenuBarMessagePreviews: Bool = false {
+        didSet {
+            guard !isMockMode, oldValue != hideMenuBarMessagePreviews else { return }
+            MenuBarMessagingPreferences.shared.hideMenuBarMessagePreviews = hideMenuBarMessagePreviews
+        }
+    }
     public var isTailscaleDiscoveryEnabled: Bool = TailscaleDiscovery.isEnabled {
         didSet {
             guard !isMockMode, oldValue != isTailscaleDiscoveryEnabled else { return }
@@ -67,6 +85,9 @@ public final class SettingsViewModel {
             self.includeSMSNotificationsInBadge = DockBadgeController.shared.includeSMSNotificationsFallback
             self.defaultLandingSection = AppNavigationPreferences.shared.defaultLandingSection
             self.messagesFirstMode = AppNavigationPreferences.shared.messagesFirstMode
+            self.showMenuBarUnreadIndicator = MenuBarMessagingPreferences.shared.showMenuBarUnreadIndicator
+            self.showMenuBarRecentUnread = MenuBarMessagingPreferences.shared.showMenuBarRecentUnread
+            self.hideMenuBarMessagePreviews = MenuBarMessagingPreferences.shared.hideMenuBarMessagePreviews
             refresh()
             TetherService.shared.$tailscaleStatus
                 .receive(on: DispatchQueue.main)
@@ -81,6 +102,9 @@ public final class SettingsViewModel {
         self.includeSMSNotificationsInBadge = DockBadgeController.shared.includeSMSNotificationsFallback
         self.defaultLandingSection = AppNavigationPreferences.shared.defaultLandingSection
         self.messagesFirstMode = AppNavigationPreferences.shared.messagesFirstMode
+        self.showMenuBarUnreadIndicator = MenuBarMessagingPreferences.shared.showMenuBarUnreadIndicator
+        self.showMenuBarRecentUnread = MenuBarMessagingPreferences.shared.showMenuBarRecentUnread
+        self.hideMenuBarMessagePreviews = MenuBarMessagingPreferences.shared.hideMenuBarMessagePreviews
         self.deviceName = DeviceIdentity.shared.deviceName
         self.deviceId = DeviceIdentity.shared.deviceId
         self.certificateFingerprint = DeviceIdentity.shared.certificateFingerprint
