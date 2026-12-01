@@ -71,9 +71,26 @@ public final class TetherAppModel {
         connectedDevices.isEmpty ? "MenuBarDisconnected" : "MenuBarConnected"
     }
 
+    public var totalUnreadMessageCount: Int {
+        if isMockMode {
+            return connectedDevices.reduce(0) { $0 + $1.unreadMessageCount }
+        }
+        return DockBadgeController.shared.summary.totalCount
+    }
+
+    public var unreadAccuracy: UnreadCountAccuracy {
+        if isMockMode {
+            return connectedDevices.contains { $0.unreadAccuracy == .partial } ? .partial : .complete
+        }
+        return DockBadgeController.shared.summary.accuracy
+    }
+
     public init(isMock: Bool = false) {
         self.isMockMode = isMock
         if !isMock {
+            DockBadgeController.shared.onPreferenceChange = { [weak self] in
+                self?.updateDevicePluginStates()
+            }
             setupLiveSubscriptions()
             rebuildDeviceLists()
             checkNotificationStatus()
@@ -261,13 +278,16 @@ public final class TetherAppModel {
         }
         vm.onOpenThread = { threadId in
             guard let conn = service.connectedDevices[deviceId] else { return }
+            service.smsPlugin.setActiveThread(threadId, for: deviceId)
             service.smsPlugin.requestConversation(threadId: threadId, connection: conn)
         }
         vm.onLoadEarlierMessages = { threadId in
             guard let conn = service.connectedDevices[deviceId] else { return }
-            DispatchQueue.global(qos: .userInitiated).async {
-                service.smsPlugin.requestEarlierMessages(threadId: threadId, connection: conn)
-            }
+            service.smsPlugin.requestEarlierMessages(threadId: threadId, connection: conn)
+        }
+        vm.onMarkThreadRead = { [weak self] threadId in
+            service.smsPlugin.markThreadReadLocally(deviceId: deviceId, threadId: threadId)
+            self?.updateDevicePluginStates()
         }
         vm.onSetVolume = { val in service.setPhoneVolume(Int(val * 100), deviceId: deviceId) }
         vm.onMediaAction = { action in service.mediaAction(action, deviceId: deviceId) }
@@ -282,10 +302,26 @@ public final class TetherAppModel {
     private func updateDevicePluginStates() {
         guard !isMockMode else { return }
         let service = TetherService.shared
-        let threads = service.smsPlugin.conversations.values.sorted { $0.lastDate > $1.lastDate }
+        let allWatermarks = service.smsPlugin.readStateStore.allWatermarks()
+        let includeFallback = DockBadgeController.shared.includeSMSNotificationsFallback
+        var connectedSummaries: [String: DeviceUnreadSummary] = [:]
 
         for dev in connectedDevices {
             let id = dev.id
+            let threads = service.smsPlugin.conversations(for: id)
+            let contacts = service.contactsPlugin.books[id] ?? ContactBook()
+            let activeNotifications = service.notificationPlugin.notifications[id] ?? []
+            let summary = UnreadMessagingCalculator.summarizeDevice(
+                deviceId: id,
+                conversations: threads,
+                activeNotifications: activeNotifications,
+                contacts: contacts,
+                readStore: service.smsPlugin.readStateStore,
+                includeSMSNotificationFallback: includeFallback,
+                autoHydrationCapped: service.smsPlugin.isAutoHydrationCapped(for: id)
+            )
+            connectedSummaries[id] = summary
+
             // Assign only on change: this runs after every plugin update (a busy
             // SMS sync publishes hundreds of times) and each write re-renders.
             if let battery = service.batteryPlugin.deviceBatteries[id] {
@@ -303,9 +339,12 @@ public final class TetherAppModel {
             update(dev, \.sims, sims)
             update(dev, \.transfers, service.sharePlugin.transfers.filter { $0.deviceId == id })
             update(dev, \.smsThreads, threads)
-            update(dev, \.contacts, service.contactsPlugin.books[id] ?? ContactBook())
+            update(dev, \.localReadWatermarks, allWatermarks[id] ?? [:])
+            update(dev, \.unreadMessageCount, summary.totalCount)
+            update(dev, \.unreadAccuracy, summary.accuracy)
+            update(dev, \.contacts, contacts)
             update(dev, \.commands, service.runCommandPlugin.commands)
-            update(dev, \.notifications, service.notificationPlugin.notifications[id] ?? [])
+            update(dev, \.notifications, activeNotifications)
 
             let nowPlaying = service.mediaControlPlugin.nowPlaying[id]
             update(dev, \.nowPlayingTitle, nowPlaying?.title)
@@ -327,6 +366,8 @@ public final class TetherAppModel {
             }
             update(dev, \.canSetVolume, hasPlayer || !(sinks ?? []).isEmpty)
         }
+
+        DockBadgeController.shared.update(connectedSummaries: connectedSummaries)
     }
 
     private func update<Value: Equatable>(_ device: DeviceViewModel, _ keyPath: ReferenceWritableKeyPath<DeviceViewModel, Value>, _ value: Value) {
@@ -355,6 +396,7 @@ public final class TetherAppModel {
     }
 
     public func unpair(deviceId: String) {
+        DockBadgeController.shared.removeDevice(deviceId)
         TetherService.shared.unpair(deviceId: deviceId)
     }
 
@@ -375,6 +417,10 @@ public final class TetherAppModel {
         UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
             DispatchQueue.main.async {
                 self?.notificationAuthStatus = settings.authorizationStatus
+                DockBadgeController.shared.isBadgeAuthorized = (
+                    settings.authorizationStatus != .denied &&
+                    settings.badgeSetting != .disabled
+                )
             }
         }
     }

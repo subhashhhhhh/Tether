@@ -283,6 +283,15 @@ private struct GeneralSettings: View {
                 }
             }
 
+            Section {
+                Toggle(isOn: $viewModel.includeSMSNotificationsInBadge) {
+                    Text("Include unread Messages app notifications in badge")
+                    Text("Fallback estimate for RCS or messages not yet synced over SMS. Reading a thread clears Tether's badge locally on this Mac; Android does not allow KDE Connect to mark SMS read remotely.")
+                }
+            } header: {
+                Text("Messages")
+            }
+
             TailscaleSection(viewModel: viewModel)
 
             Section("Identity") {

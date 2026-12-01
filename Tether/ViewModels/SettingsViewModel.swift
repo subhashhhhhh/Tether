@@ -31,6 +31,12 @@ public final class SettingsViewModel {
             AppLifecycleController.shared.presentationMode = presentationMode
         }
     }
+    public var includeSMSNotificationsInBadge: Bool = false {
+        didSet {
+            guard !isMockMode, oldValue != includeSMSNotificationsInBadge else { return }
+            DockBadgeController.shared.includeSMSNotificationsFallback = includeSMSNotificationsInBadge
+        }
+    }
     public var isTailscaleDiscoveryEnabled: Bool = TailscaleDiscovery.isEnabled {
         didSet {
             guard !isMockMode, oldValue != isTailscaleDiscoveryEnabled else { return }
@@ -46,6 +52,7 @@ public final class SettingsViewModel {
         self.isMockMode = isMock
         if !isMock {
             self.presentationMode = AppLifecycleController.shared.presentationMode
+            self.includeSMSNotificationsInBadge = DockBadgeController.shared.includeSMSNotificationsFallback
             refresh()
             TetherService.shared.$tailscaleStatus
                 .receive(on: DispatchQueue.main)
@@ -57,6 +64,7 @@ public final class SettingsViewModel {
     public func refresh() {
         guard !isMockMode else { return }
         self.presentationMode = AppLifecycleController.shared.presentationMode
+        self.includeSMSNotificationsInBadge = DockBadgeController.shared.includeSMSNotificationsFallback
         self.deviceName = DeviceIdentity.shared.deviceName
         self.deviceId = DeviceIdentity.shared.deviceId
         self.certificateFingerprint = DeviceIdentity.shared.certificateFingerprint

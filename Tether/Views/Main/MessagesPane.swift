@@ -18,6 +18,8 @@ struct MessagesPane: View {
     private static let draftTag = Int64.min
     /// Who a new message went to, until its conversation shows up to select.
     @State private var pendingRecipient: String?
+    /// True only when this view lives in a visible, non-miniaturized key window while Tether is active.
+    @State private var isActivelyViewed = false
 
     private var filteredThreads: [SMSConversation] {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -66,15 +68,32 @@ struct MessagesPane: View {
             .onAppear {
                 if selectedThreadId == nil { selectedThreadId = device.smsThreads.first?.id }
                 if startsComposing { startComposing() }
+                markSelectedThreadReadIfActivelyViewed()
             }
             .onChange(of: selectedThreadId) {
                 guard let selectedThreadId, selectedThreadId != Self.draftTag else { return }
                 // Choosing a conversation leaves the new message.
                 isComposing = false
                 device.openThread(selectedThreadId)
+                markSelectedThreadReadIfActivelyViewed()
             }
-            .onChange(of: device.smsThreads) { selectPendingThread() }
+            .onChange(of: device.smsThreads) {
+                selectPendingThread()
+                markSelectedThreadReadIfActivelyViewed()
+            }
+            .onChange(of: isActivelyViewed) {
+                markSelectedThreadReadIfActivelyViewed()
+            }
+            .background(MessagesVisibilityObserver(isActivelyViewed: $isActivelyViewed))
         }
+    }
+
+    private func markSelectedThreadReadIfActivelyViewed() {
+        guard isActivelyViewed,
+              !isComposing,
+              let thread = selectedThread,
+              device.unreadCount(for: thread) > 0 else { return }
+        device.markThreadRead(thread.id)
     }
 
     private func startComposing() {
@@ -149,6 +168,20 @@ struct MessagesPane: View {
             }
             .listStyle(.inset)
             .scrollContentBackground(.hidden)
+
+            Divider()
+
+            HStack(spacing: 5) {
+                Image(systemName: "info.circle")
+                    .font(.caption2)
+                Text("Read status is tracked on this Mac")
+                    .font(.caption2)
+                Spacer()
+            }
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .help("Android does not allow KDE Connect to mark SMS conversations as read on your phone.")
         }
     }
 }
@@ -157,6 +190,10 @@ private struct ThreadRow: View {
     let thread: SMSConversation
     let device: DeviceViewModel
 
+    private var unreadCount: Int {
+        device.unreadCount(for: thread)
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             InitialsAvatar(name: device.title(for: thread), size: 36, photo: device.photo(for: thread))
@@ -164,7 +201,7 @@ private struct ThreadRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(device.title(for: thread))
-                        .fontWeight(thread.unreadCount > 0 ? .semibold : .regular)
+                        .fontWeight(unreadCount > 0 ? .semibold : .regular)
                         .lineLimit(1)
                     Spacer(minLength: 4)
                     Text(MessageDate.short(thread.lastDate))
@@ -177,12 +214,12 @@ private struct ThreadRow: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(2)
                     Spacer(minLength: 4)
-                    if thread.unreadCount > 0 {
+                    if unreadCount > 0 {
                         Circle()
                             .fill(.tint)
                             .frame(width: 8, height: 8)
                             .padding(.top, 4)
-                            .accessibilityLabel("Unread")
+                            .accessibilityLabel("\(unreadCount) unread")
                     }
                 }
             }
@@ -612,5 +649,104 @@ private struct SIMPicker: View {
 
     private func label(_ sim: PhoneSIM) -> String {
         SIMNames.label(for: sim, deviceId: device.id, in: names)
+    }
+}
+
+/// Reports true only while this view sits inside an active, visible, non-miniaturized key window.
+private struct MessagesVisibilityObserver: NSViewRepresentable {
+    @Binding var isActivelyViewed: Bool
+
+    func makeNSView(context: Context) -> ObserverView {
+        let view = ObserverView()
+        view.onVisibilityChanged = { visible in
+            if isActivelyViewed != visible {
+                DispatchQueue.main.async {
+                    isActivelyViewed = visible
+                }
+            }
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: ObserverView, context: Context) {
+        nsView.evaluate()
+    }
+
+    final class ObserverView: NSView {
+        var onVisibilityChanged: ((Bool) -> Void)?
+        private var observers: [NSObjectProtocol] = []
+        private weak var observedWindow: NSWindow?
+
+        deinit {
+            removeObservers()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            installObservers(for: window)
+            evaluate()
+        }
+
+        override func viewDidHide() {
+            super.viewDidHide()
+            evaluate()
+        }
+
+        override func viewDidUnhide() {
+            super.viewDidUnhide()
+            evaluate()
+        }
+
+        func evaluate() {
+            let active: Bool
+            if let window,
+               !isHiddenOrHasHiddenAncestor,
+               window.isVisible,
+               !window.isMiniaturized,
+               window.isKeyWindow,
+               NSApp.isActive {
+                active = true
+            } else {
+                active = false
+            }
+            onVisibilityChanged?(active)
+        }
+
+        private func installObservers(for window: NSWindow?) {
+            guard observedWindow !== window || observers.isEmpty else { return }
+            removeObservers()
+            observedWindow = window
+            let nc = NotificationCenter.default
+            let appNames: [Notification.Name] = [
+                NSApplication.didBecomeActiveNotification,
+                NSApplication.didResignActiveNotification
+            ]
+            for name in appNames {
+                observers.append(nc.addObserver(forName: name, object: NSApp, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.evaluate() }
+                })
+            }
+            if let window {
+                let winNames: [Notification.Name] = [
+                    NSWindow.didBecomeKeyNotification,
+                    NSWindow.didResignKeyNotification,
+                    NSWindow.didMiniaturizeNotification,
+                    NSWindow.didDeminiaturizeNotification,
+                    NSWindow.willCloseNotification
+                ]
+                for name in winNames {
+                    observers.append(nc.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                        MainActor.assumeIsolated { self?.evaluate() }
+                    })
+                }
+            }
+        }
+
+        private func removeObservers() {
+            for observer in observers {
+                NotificationCenter.default.removeObserver(observer)
+            }
+            observers.removeAll()
+        }
     }
 }

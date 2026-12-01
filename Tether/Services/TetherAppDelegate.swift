@@ -32,6 +32,9 @@ public final class TetherAppDelegate: NSObject, NSApplicationDelegate {
             isTesting: Self.isRunningTests,
             isDemoMode: Self.isDemoMode
         )
+        if !Self.isRunningTests {
+            DockBadgeController.shared.reapplyRenderedBadge()
+        }
     }
 
     public func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

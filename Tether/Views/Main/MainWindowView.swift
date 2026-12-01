@@ -234,7 +234,7 @@ private struct SidebarRowView: View {
     private func badgeCount(for section: DeviceSection) -> Int {
         switch section {
         case .notifications: row.device.notifications.count
-        case .messages: row.device.smsThreads.reduce(0) { $0 + $1.unreadCount }
+        case .messages: row.device.smsThreads.reduce(0) { $0 + row.device.unreadCount(for: $1) }
         case .files: row.device.activeTransferCount
         case .overview, .commands: 0
         }

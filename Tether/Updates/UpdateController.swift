@@ -61,14 +61,26 @@ final class UpdateController {
 
     // MARK: - Checking
 
+    static func shouldRunAutomaticBackgroundCheck(
+        canInstall: Bool,
+        checksAutomatically: Bool,
+        isCheckDue: Bool
+    ) -> Bool {
+        canInstall && checksAutomatically && isCheckDue
+    }
+
     func start() {
-        guard schedule == nil else { return }
+        guard schedule == nil, canInstall else { return }
         schedule = Task { [weak self] in
             // Stay out of the login rush.
             try? await Task.sleep(for: .seconds(30))
             while !Task.isCancelled {
                 guard let self else { return }
-                if self.checksAutomatically, self.isCheckDue {
+                if Self.shouldRunAutomaticBackgroundCheck(
+                    canInstall: self.canInstall,
+                    checksAutomatically: self.checksAutomatically,
+                    isCheckDue: self.isCheckDue
+                ) {
                     await self.check(userInitiated: false)
                 }
                 try? await Task.sleep(for: .seconds(3600))
