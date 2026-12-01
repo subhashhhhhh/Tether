@@ -159,13 +159,16 @@ nonisolated final class NowPlayingReader: @unchecked Sendable {
         }
     }
 
-    static func parse(_ payload: [String: Any]) -> MacNowPlaying? {
+    /// Tether itself is left out: it shows the phone's media in Now Playing,
+    /// and reading that back would offer the phone its own song as the Mac's.
+    static func parse(_ payload: [String: Any], ignoring ownBundleIdentifier: String? = Bundle.main.bundleIdentifier) -> MacNowPlaying? {
         guard let title = payload["title"] as? String, !title.isEmpty else { return nil }
         var state = MacNowPlaying()
         state.title = title
         state.artist = payload["artist"] as? String ?? ""
         state.album = payload["album"] as? String ?? ""
         state.app = payload["parentApplicationBundleIdentifier"] as? String ?? payload["bundleIdentifier"] as? String ?? ""
+        if let ownBundleIdentifier, state.app == ownBundleIdentifier { return nil }
         state.isPlaying = payload["playing"] as? Bool ?? false
         state.duration = payload["duration"] as? Double ?? 0
         state.elapsed = payload["elapsedTime"] as? Double ?? 0
