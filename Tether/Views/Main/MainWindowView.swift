@@ -101,6 +101,7 @@ public struct MainWindowView: View {
             )
         }
         .onAppear { appModel.checkNotificationStatus() }
+        .background(MainWindowReferenceBinder())
         .onChange(of: selection) {
             if let id = selection?.deviceId, id != appModel.selectedDeviceId {
                 appModel.selectedDeviceId = id
@@ -316,6 +317,27 @@ struct TetherCommands: Commands {
 
             Button("Ping") { device?.ping() }
                 .disabled(device == nil)
+        }
+    }
+}
+
+private struct MainWindowReferenceBinder: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = WindowTrackingNSView()
+        view.onWindowChange = { window in
+            AppLifecycleController.shared.mainWindow = window
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private final class WindowTrackingNSView: NSView {
+        var onWindowChange: ((NSWindow?) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            onWindowChange?(window)
         }
     }
 }

@@ -244,6 +244,19 @@ private struct GeneralSettings: View {
             }
 
             Section {
+                Picker("Show Tether in", selection: $viewModel.presentationMode) {
+                    ForEach(AppPresentationMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+            } header: {
+                Text("Appearance")
+            } footer: {
+                Text(viewModel.presentationMode.detail)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
                 Toggle("Open at Login", isOn: Binding(
                     get: { viewModel.launchAtLogin },
                     set: { viewModel.setLaunchAtLogin($0) }

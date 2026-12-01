@@ -25,6 +25,12 @@ public final class SettingsViewModel {
     public var notificationAuthStatus: UNAuthorizationStatus = .notDetermined
     public var isAccessibilityTrusted: Bool = false
     public var tailscaleStatus: TailscaleStatus = .notInstalled
+    public var presentationMode: AppPresentationMode = .menuBarOnly {
+        didSet {
+            guard !isMockMode, oldValue != presentationMode else { return }
+            AppLifecycleController.shared.presentationMode = presentationMode
+        }
+    }
     public var isTailscaleDiscoveryEnabled: Bool = TailscaleDiscovery.isEnabled {
         didSet {
             guard !isMockMode, oldValue != isTailscaleDiscoveryEnabled else { return }
@@ -39,6 +45,7 @@ public final class SettingsViewModel {
     public init(isMock: Bool = false) {
         self.isMockMode = isMock
         if !isMock {
+            self.presentationMode = AppLifecycleController.shared.presentationMode
             refresh()
             TetherService.shared.$tailscaleStatus
                 .receive(on: DispatchQueue.main)
@@ -49,6 +56,7 @@ public final class SettingsViewModel {
 
     public func refresh() {
         guard !isMockMode else { return }
+        self.presentationMode = AppLifecycleController.shared.presentationMode
         self.deviceName = DeviceIdentity.shared.deviceName
         self.deviceId = DeviceIdentity.shared.deviceId
         self.certificateFingerprint = DeviceIdentity.shared.certificateFingerprint
