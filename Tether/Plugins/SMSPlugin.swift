@@ -53,6 +53,7 @@ public final class SMSPlugin: ObservableObject, TetherPlugin, @unchecked Sendabl
         do {
             try? FileManager.default.removeItem(at: fileURL)
             try FileManager.default.moveItem(at: payloadURL, to: fileURL)
+            Quarantine.mark(fileURL)
             TetherLog("[SMSPlugin] Saved SMS attachment to \(fileURL.path)")
 
             let targetThreadId = (packet.int64(for: "thread_id")) != 0 ? packet.int64(for: "thread_id") : nil
