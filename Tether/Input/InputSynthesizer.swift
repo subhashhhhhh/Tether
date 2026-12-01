@@ -18,6 +18,17 @@ public final class InputSynthesizer: @unchecked Sendable {
     private let lock = NSLock()
     private var isLeftButtonPressed = false
 
+    // Touchpad state. Packets arrive on the main actor, and the timers below
+    // run there too.
+    private var pointer = PointerTracker()
+    private var scrollRemainder = SubpixelAccumulator()
+    private var momentum = ScrollMomentum()
+    private var tapGuard = ScrollTapGuard()
+    /// True between the first scroll step of a gesture and its end.
+    private var isScrolling = false
+    private var liftTimer: Timer?
+    private var coastTimer: Timer?
+
     /// Upstream SpecialKeysMap table verbatim (macosremoteinput.mm:16-50)
     private static let specialKeysMap: [CGKeyCode] = [
         0,                                      // 0: Invalid
@@ -104,6 +115,15 @@ public final class InputSynthesizer: @unchecked Sendable {
 
             let currentPoint = currentMousePosition()
 
+            if (isSingleClick || isDoubleClick) && tapGuard.shouldIgnoreTap(at: ProcessInfo.processInfo.systemUptime) {
+                // The second finger of a two-finger scroll leaving the glass.
+                return true
+            }
+
+            // Anything but more scrolling stops a coasting scroll, the way
+            // touching a trackpad does.
+            if !isScroll { stopScrolling() }
+
             if isSingleClick {
                 postMouseEvent(type: .leftMouseDown, point: currentPoint, button: .left)
                 postMouseEvent(type: .leftMouseUp, point: currentPoint, button: .left)
@@ -136,10 +156,7 @@ public final class InputSynthesizer: @unchecked Sendable {
                 postMouseEvent(type: .leftMouseUp, point: currentPoint, button: .left)
                 lock.withLock { self.isLeftButtonPressed = false }
             } else if isScroll {
-                // dy = vertical, -dx = horizontal scroll
-                if let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: Int32(dy), wheel2: -Int32(dx), wheel3: 0) {
-                    event.post(tap: .cghidEventTap)
-                }
+                scroll(dx: dx, dy: dy)
             } else if !key.isEmpty || validSpecialKey {
                 let ctrl = packet.bool(for: "ctrl") ?? false
                 let alt = packet.bool(for: "alt") ?? false
@@ -175,11 +192,14 @@ public final class InputSynthesizer: @unchecked Sendable {
         } else {
             // Mouse move / drag event
             if dx != 0 || dy != 0 {
-                let current = currentMousePosition()
-                let target = CGPoint(x: current.x + CGFloat(dx), y: current.y + CGFloat(dy))
-                setMousePosition(target)
+                stopScrolling()
+                let target = pointer.move(from: currentMousePosition(), dx: dx, dy: dy, displays: Self.displayBounds())
+                moveMouse(to: target, dx: dx, dy: dy)
             } else if let x = x, let y = y {
-                setMousePosition(CGPoint(x: CGFloat(x), y: CGFloat(y)))
+                stopScrolling()
+                let current = currentMousePosition()
+                let target = pointer.jump(to: CGPoint(x: CGFloat(x), y: CGFloat(y)), displays: Self.displayBounds())
+                moveMouse(to: target, dx: target.x - current.x, dy: target.y - current.y)
             }
         }
 
@@ -196,14 +216,131 @@ public final class InputSynthesizer: @unchecked Sendable {
         return .zero
     }
 
-    private func setMousePosition(_ point: CGPoint) {
+    /// Moves the pointer the way a mouse does: a mouse-moved (or dragged)
+    /// event carrying how far it went. Warping the cursor instead put it in
+    /// the right place without telling anything it had moved, so cursor
+    /// shapes didn't change over window edges or links and a hidden Dock
+    /// never appeared.
+    private func moveMouse(to point: CGPoint, dx: Double, dy: Double) {
         let isDragging = lock.withLock { self.isLeftButtonPressed }
-        if isDragging {
-            // When button is held, posting leftMouseDragged is mandatory for OS selection and window dragging
-            postMouseEvent(type: .leftMouseDragged, point: point, button: .left)
-        } else {
-            CGWarpMouseCursorPosition(point)
+        // When the button is held, a dragged event is what selects text and moves windows.
+        let type: CGEventType = isDragging ? .leftMouseDragged : .mouseMoved
+        guard let event = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: point, mouseButton: .left) else { return }
+        event.setIntegerValueField(.mouseEventDeltaX, value: Int64(dx.rounded()))
+        event.setIntegerValueField(.mouseEventDeltaY, value: Int64(dy.rounded()))
+        event.post(tap: .cghidEventTap)
+    }
+
+    /// Every screen, in the global coordinates mouse events use.
+    private static func displayBounds() -> [CGRect] {
+        var count: UInt32 = 0
+        guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return [] }
+        var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard CGGetActiveDisplayList(count, &displays, &count) == .success else { return [] }
+        return displays.prefix(Int(count)).map(CGDisplayBounds)
+    }
+
+    // MARK: - Scrolling
+
+    /// One scroll step from the phone, posted as part of a trackpad-style
+    /// gesture so apps scroll smoothly and can coast after it.
+    private func scroll(dx: Double, dy: Double) {
+        let now = ProcessInfo.processInfo.systemUptime
+        if coastTimer != nil {
+            // Fingers back on the glass while the page coasts: stop it first.
+            coastTimer?.invalidate()
+            coastTimer = nil
+            postScroll(dx: 0, dy: 0, momentum: .end)
         }
+        tapGuard.scrolled(at: now)
+        momentum.record(dx: dx, dy: dy, at: now)
+
+        let step = scrollRemainder.take(dx: dx, dy: dy)
+        postScroll(dx: step.dx, dy: step.dy, phase: isScrolling ? .changed : .began)
+        isScrolling = true
+
+        // The phone doesn't say when the fingers lift; a pause means they did.
+        liftTimer?.invalidate()
+        liftTimer = Self.schedule(after: ScrollMomentum.liftDelay, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated { self?.fingersLifted() }
+        }
+    }
+
+    private func fingersLifted() {
+        liftTimer = nil
+        guard isScrolling else { return }
+        isScrolling = false
+        postScroll(dx: 0, dy: 0, phase: .ended)
+        let velocity = momentum.velocity()
+        momentum.reset()
+        coast(ScrollMomentum.coast(from: velocity))
+    }
+
+    /// Posts the coasting steps one frame at a time.
+    private func coast(_ steps: [CGVector]) {
+        guard !steps.isEmpty else { return }
+        var remaining = steps[...]
+        var accumulator = SubpixelAccumulator()
+        var first = true
+        coastTimer = Self.schedule(after: ScrollMomentum.frameInterval, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { timer.invalidate(); return }
+                guard let step = remaining.popFirst() else {
+                    self.postScroll(dx: 0, dy: 0, momentum: .end)
+                    timer.invalidate()
+                    self.coastTimer = nil
+                    return
+                }
+                let whole = accumulator.take(dx: step.dx, dy: step.dy)
+                self.postScroll(dx: whole.dx, dy: whole.dy, momentum: first ? .begin : .continuous)
+                first = false
+            }
+        }
+    }
+
+    /// A main run loop timer that also fires while a menu is open or a
+    /// window is being dragged.
+    private static func schedule(after interval: TimeInterval, repeats: Bool, _ block: @escaping @Sendable (Timer) -> Void) -> Timer {
+        let timer = Timer(timeInterval: interval, repeats: repeats, block: block)
+        RunLoop.main.add(timer, forMode: .common)
+        return timer
+    }
+
+    /// Ends a scroll in progress or a coast at once: the fingers came back.
+    private func stopScrolling() {
+        liftTimer?.invalidate()
+        liftTimer = nil
+        if isScrolling {
+            isScrolling = false
+            postScroll(dx: 0, dy: 0, phase: .ended)
+        }
+        if coastTimer != nil {
+            coastTimer?.invalidate()
+            coastTimer = nil
+            postScroll(dx: 0, dy: 0, momentum: .end)
+        }
+        momentum.reset()
+        scrollRemainder.reset()
+    }
+
+    /// kCGScrollPhase* values.
+    private enum ScrollPhase: Int64 {
+        case began = 1, changed = 2, ended = 4
+    }
+
+    /// kCGMomentumScrollPhase* values.
+    private enum MomentumPhase: Int64 {
+        case begin = 1, continuous = 2, end = 3
+    }
+
+    /// Posts a scroll of `dx`, `dy` as the phone measures it: dy is vertical,
+    /// and dx runs the opposite way to the horizontal wheel.
+    private func postScroll(dx: Int32, dy: Int32, phase: ScrollPhase? = nil, momentum: MomentumPhase? = nil) {
+        guard let event = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: -dx, wheel3: 0) else { return }
+        event.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+        if let phase { event.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase.rawValue) }
+        if let momentum { event.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum.rawValue) }
+        event.post(tap: .cghidEventTap)
     }
 
     private func postMouseEvent(type: CGEventType, point: CGPoint, button: CGMouseButton) {
