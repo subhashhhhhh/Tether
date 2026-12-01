@@ -97,6 +97,7 @@ public final class TetherService: ObservableObject, UDPDiscoveryDelegate, MDNSDi
             self?.mdnsDiscovery.setPairedDeviceIds(Set(devices.keys))
         }
         startTailscaleDiscovery()
+        PhoneNowPlaying.shared.start(plugin: mediaControlPlugin)
         TetherLog("[TetherService] Service started successfully.")
     }
 
@@ -518,6 +519,11 @@ public final class TetherService: ObservableObject, UDPDiscoveryDelegate, MDNSDi
     public func mediaAction(_ action: String, deviceId: String) {
         guard let conn = connectedDevices[deviceId] else { return }
         mediaControlPlugin.sendAction(action, connection: conn)
+    }
+
+    public func setMediaPosition(_ milliseconds: Int, deviceId: String) {
+        guard let conn = connectedDevices[deviceId] else { return }
+        mediaControlPlugin.setPosition(milliseconds, connection: conn)
     }
 
     /// KDE Connect for Android takes volume changes only through its media

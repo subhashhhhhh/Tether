@@ -159,6 +159,16 @@ public final class MediaControlPlugin: ObservableObject, TetherPlugin, @unchecke
         connection.send(packet: NetworkPacket(type: "kdeconnect.mpris.request", body: body))
     }
 
+    /// Moves playback to `milliseconds` into the track. KDE Connect for
+    /// Android takes `SetPosition`; it ignores `Seek`.
+    public func setPosition(_ milliseconds: Int, connection: DeviceConnection) {
+        var body: [String: Any] = ["SetPosition": max(0, milliseconds)]
+        if let player = currentPlayer(connection: connection) {
+            body["player"] = player
+        }
+        connection.send(packet: NetworkPacket(type: "kdeconnect.mpris.request", body: body))
+    }
+
     /// Seeks by a relative offset in milliseconds.
     public func seek(offsetMilliseconds: Int, connection: DeviceConnection) {
         var body: [String: Any] = ["Seek": offsetMilliseconds]

@@ -228,6 +228,7 @@ private struct GeneralSettings: View {
     @AppStorage(OneTimeCode.autoCopyKey) private var copyCodes = false
     @AppStorage(CallMediaPauser.settingKey) private var pauseMediaDuringCalls = true
     @AppStorage(CallCard.settingKey) private var showCallCard = true
+    @AppStorage(PhoneNowPlaying.settingKey) private var showPhoneNowPlaying = true
     @AppStorage(AwayLock.settingKey) private var lockWhenPhoneLeaves = false
 
     var body: some View {
@@ -259,6 +260,10 @@ private struct GeneralSettings: View {
                 Toggle(isOn: $showCallCard) {
                     Text("Show calls in a floating card")
                     Text("Incoming calls appear in a card at the top right that stays until the phone stops ringing, then becomes a small pill while you're on the call.")
+                }
+                Toggle(isOn: $showPhoneNowPlaying) {
+                    Text("Show phone media in Now Playing")
+                    Text("What's playing on your phone appears in Control Center and the menu bar's Now Playing, and its controls and the media keys play, pause and skip on the phone.")
                 }
                 Toggle(isOn: $pauseMediaDuringCalls) {
                     Text("Pause media during calls")
