@@ -59,6 +59,59 @@ struct ContactBookTests {
         #expect(book.contact(for: "AX-HDFCBK") == nil)
     }
 
+    /// Texts often carry the international form while the contact was saved
+    /// with the national trunk prefix, or the other way round. Matching the
+    /// last ten digits only worked for ten-digit national numbers (#11).
+    @Test(arguments: [
+        ("06 12 34 56 78", "+33612345678"),       // France
+        ("0412 345 678", "+61 412 345 678"),      // Australia
+        ("912 345 678", "+351912345678"),         // Portugal (no trunk prefix)
+        ("(11) 98765-4321", "+55 11 98765-4321"), // Brazil
+        ("030 1234567", "+49 30 1234567"),        // Germany
+        ("07911 123456", "+44 7911 123456"),      // United Kingdom
+        ("+1 (555) 123-4567", "5551234567"),      // North America
+        ("0033 6 12 34 56 78", "06 12 34 56 78"), // 00 before the country code
+    ])
+    func matchesNationalAndInternationalForms(saved: String, inText: String) {
+        var book = ContactBook()
+        book.set(Contact(name: "Sam", numbers: [saved], photo: nil), for: "1")
+        #expect(book.contact(for: inText)?.name == "Sam")
+        #expect(ContactBook.isSameNumber(saved, inText))
+        #expect(ContactBook.isSameNumber(inText, saved))
+    }
+
+    @Test func doesNotMatchDifferentNumbersThatEndAlike() {
+        var book = ContactBook()
+        book.set(Contact(name: "Sam", numbers: ["+33 6 12 34 56 78"], photo: nil), for: "1")
+        // Same last seven digits, different numbers.
+        #expect(book.contact(for: "+33 7 99 34 56 78") == nil)
+        #expect(book.contact(for: "+44 20 1234 5678") == nil)
+        #expect(!ContactBook.isSameNumber("+33 6 12 34 56 78", "+34 6 12 34 56 78"))
+    }
+
+    @Test func prefersTheContactSharingMostDigits() {
+        var book = ContactBook()
+        book.set(Contact(name: "France", numbers: ["+33 612 345 678"], photo: nil), for: "1")
+        book.set(Contact(name: "Spain", numbers: ["+34 612 345 678"], photo: nil), for: "2")
+        #expect(book.contact(for: "+34612345678")?.name == "Spain")
+        #expect(book.contact(for: "+33612345678")?.name == "France")
+    }
+
+    @Test func updatesTheIndexWhenAContactChanges() {
+        var book = ContactBook()
+        book.set(Contact(name: "Sam", numbers: ["06 12 34 56 78"], photo: nil), for: "1")
+        book.set(Contact(name: "Sam", numbers: ["06 99 88 77 66"], photo: nil), for: "1")
+        #expect(book.contact(for: "+33612345678") == nil)
+        #expect(book.contact(for: "+33699887766")?.name == "Sam")
+    }
+
+    @Test func tellsNumbersFromSenderNames() {
+        #expect(ContactBook.isPhoneNumber("+33 6 12 34 56 78"))
+        #expect(ContactBook.isPhoneNumber("56767"))
+        #expect(!ContactBook.isPhoneNumber("AX-HDFCBK"))
+        #expect(!ContactBook.isSameNumber("AX-HDFCBK", "AX-HDFCBK"))
+    }
+
     @Test func forgetsRemovedContacts() {
         var book = ContactBook()
         book.set(Contact(name: "Alex", numbers: ["9876543210"], photo: nil), for: "1")

@@ -17,8 +17,14 @@ nonisolated struct Contact: Sendable, Equatable {
 
 nonisolated struct ContactBook: Sendable, Equatable {
     private(set) var contacts: [String: Contact] = [:]
-    /// Number keys (see `key(for:)`) to contact IDs.
-    private var byNumber: [String: String] = [:]
+    /// Each number's last digits (see `indexKey(for:)`) to the contacts
+    /// with a number ending that way.
+    private var byNumber: [String: [Entry]] = [:]
+
+    private struct Entry: Sendable, Equatable {
+        let id: String
+        let number: String
+    }
 
     init(_ contacts: [String: Contact] = [:]) {
         for (id, contact) in contacts { set(contact, for: id) }
@@ -29,12 +35,15 @@ nonisolated struct ContactBook: Sendable, Equatable {
     mutating func set(_ contact: Contact?, for id: String) {
         if let old = contacts[id] {
             for number in old.numbers {
-                if let key = Self.key(for: number), byNumber[key] == id { byNumber[key] = nil }
+                guard let key = Self.indexKey(for: number) else { continue }
+                byNumber[key]?.removeAll { $0.id == id }
+                if byNumber[key]?.isEmpty == true { byNumber[key] = nil }
             }
         }
         contacts[id] = contact
         for number in contact?.numbers ?? [] {
-            if let key = Self.key(for: number) { byNumber[key] = id }
+            guard let key = Self.indexKey(for: number) else { continue }
+            byNumber[key, default: []].append(Entry(id: id, number: number))
         }
     }
 
@@ -58,17 +67,72 @@ nonisolated struct ContactBook: Sendable, Equatable {
 
     /// The contact with this phone number, however it's written.
     func contact(for number: String) -> Contact? {
-        guard let key = Self.key(for: number), let id = byNumber[key] else { return nil }
-        return contacts[id]
+        guard let key = Self.indexKey(for: number), let entries = byNumber[key] else { return nil }
+        // Where several contacts could match ("612 345 678" is the end of a
+        // French and a Spanish number), the one sharing the most digits wins.
+        let best = entries
+            .filter { Self.isSameNumber($0.number, number) }
+            .map { (entry: $0, shared: Self.sharedDigits($0.number, number)) }
+            .sorted { $0.shared != $1.shared ? $0.shared > $1.shared : $0.entry.id < $1.entry.id }
+            .first
+        return best.flatMap { contacts[$0.entry.id] }
     }
 
-    /// Numbers match on their last ten digits, so "+91 98765 43210",
-    /// "098765 43210" and "9876543210" are the same person. Short codes (banks,
-    /// carriers) match exactly. Sender names such as "AX-HDFCBK" have no key.
-    static func key(for number: String) -> String? {
+    /// Fewer digits than this is a short code (banks, carriers), which only
+    /// matches exactly. Android compares caller IDs the same way.
+    static let minimumMatchingDigits = 7
+
+    /// Whether `number` is a phone number or short code, rather than a sender
+    /// name such as "AX-HDFCBK".
+    static func isPhoneNumber(_ number: String) -> Bool {
+        digits(of: number) != nil
+    }
+
+    /// Whether two numbers reach the same phone, however each is written.
+    ///
+    /// The phone's messages and its contacts often write a number
+    /// differently: "+33 6 12 34 56 78" in a text, "06 12 34 56 78" in the
+    /// contact. Leading zeros (a trunk prefix such as 0, or 00 before a
+    /// country code) are dropped, and then one number has to end with the
+    /// other, so a country code on only one side still matches. Comparing the
+    /// last ten digits, as before, only worked where national numbers have
+    /// ten digits (North America, India); in France, Australia, Brazil and
+    /// most other countries no name was ever found.
+    static func isSameNumber(_ a: String, _ b: String) -> Bool {
+        guard let digitsA = digits(of: a), let digitsB = digits(of: b) else { return false }
+        if digitsA.count < minimumMatchingDigits || digitsB.count < minimumMatchingDigits {
+            return digitsA == digitsB
+        }
+        let significantA = withoutLeadingZeros(digitsA)
+        let significantB = withoutLeadingZeros(digitsB)
+        let (shorter, longer) = significantA.count <= significantB.count ? (significantA, significantB) : (significantB, significantA)
+        return shorter.count >= minimumMatchingDigits && longer.hasSuffix(shorter)
+    }
+
+    /// How many trailing digits two numbers have in common.
+    private static func sharedDigits(_ a: String, _ b: String) -> Int {
+        let digitsA = Array(a.filter(\.isWholeNumber).reversed())
+        let digitsB = Array(b.filter(\.isWholeNumber).reversed())
+        return zip(digitsA, digitsB).prefix { $0 == $1 }.count
+    }
+
+    /// The number's digits, or nil when it's a name rather than a number.
+    private static func digits(of number: String) -> String? {
         let digits = number.filter(\.isWholeNumber)
         guard !digits.isEmpty, digits.count * 2 >= number.filter({ !$0.isWhitespace }).count else { return nil }
-        return digits.count > 10 ? String(digits.suffix(10)) : digits
+        return digits
+    }
+
+    private static func withoutLeadingZeros(_ digits: String) -> String {
+        String(digits.drop { $0 == "0" })
+    }
+
+    /// Numbers that can match share this key: a short code's digits, or the
+    /// last seven digits of a longer number.
+    private static func indexKey(for number: String) -> String? {
+        guard let digits = digits(of: number) else { return nil }
+        if digits.count < minimumMatchingDigits { return "short:" + digits }
+        return String(withoutLeadingZeros(digits).suffix(minimumMatchingDigits))
     }
 }
 
