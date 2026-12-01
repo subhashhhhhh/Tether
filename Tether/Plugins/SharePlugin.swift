@@ -101,6 +101,7 @@ public final class SharePlugin: ObservableObject, TetherPlugin, @unchecked Senda
 
         do {
             try FileManager.default.moveItem(at: payloadURL, to: destinationURL)
+            Quarantine.mark(destinationURL)
             let size = (try? FileManager.default.attributesOfItem(atPath: destinationURL.path)[.size] as? NSNumber)?.int64Value ?? 0
             TetherLog("[SharePlugin] Saved \(size) bytes to \(destinationURL.path)")
 
@@ -309,7 +310,7 @@ public final class SharePlugin: ObservableObject, TetherPlugin, @unchecked Senda
     private func handleReceivedText(_ text: String, from deviceName: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-        TetherLog("[SharePlugin] Received shared text from \(deviceName): \(text.prefix(50))...")
+        TetherLog("[SharePlugin] Received shared text from \(deviceName) (\(text.count) characters)")
 
         let content = UNMutableNotificationContent()
         content.title = "Text Received from \(deviceName)"
@@ -320,15 +321,27 @@ public final class SharePlugin: ObservableObject, TetherPlugin, @unchecked Senda
         UNUserNotificationCenter.current().add(request)
     }
 
+    /// Web links open in the browser. Any other kind (a custom app scheme,
+    /// file:, an app's deep link) could make some app act without asking, so
+    /// those are only shown in the notification.
+    nonisolated static func opensAutomatically(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(), let host = url.host, !host.isEmpty else { return false }
+        return scheme == "http" || scheme == "https"
+    }
+
     private func handleReceivedURL(_ url: URL, from deviceName: String) {
-        DispatchQueue.main.async {
-            NSWorkspace.shared.open(url)
+        let opens = Self.opensAutomatically(url)
+        if opens {
+            DispatchQueue.main.async {
+                NSWorkspace.shared.open(url)
+            }
         }
-        TetherLog("[SharePlugin] Received shared URL from \(deviceName): \(url.absoluteString)")
+        TetherLog("[SharePlugin] Received a \(url.scheme ?? "schemeless") link from \(deviceName)\(opens ? "; opening it" : "; not opening it because it isn't a web link")")
 
         let content = UNMutableNotificationContent()
         content.title = "Link Received from \(deviceName)"
-        content.body = url.absoluteString
+        content.body = opens ? url.absoluteString : "\(url.absoluteString)\nNot opened: only web links open automatically."
+
         content.sound = .default
 
         let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)

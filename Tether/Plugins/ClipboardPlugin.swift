@@ -41,6 +41,12 @@ public final class ClipboardPlugin: TetherPlugin, @unchecked Sendable {
         guard currentCount != lastChangeCount else { return }
         lastChangeCount = currentCount
 
+        // Password managers mark what they copy as private; it stays on this Mac.
+        if Self.isPrivate(NSPasteboard.general.types ?? []) {
+            TetherLog("[ClipboardPlugin] Local clipboard changed; not sharing it because the app that copied it marked it private")
+            return
+        }
+
         guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else { return }
 
         // Suppress echo if this content originated from remote device or was already sent
@@ -50,7 +56,7 @@ public final class ClipboardPlugin: TetherPlugin, @unchecked Sendable {
 
         lastSentContent = text
         lastLocalClipboardTimestamp = Int64(Date().timeIntervalSince1970 * 1000)
-        TetherLog("[ClipboardPlugin] Local clipboard changed: \(text.prefix(30))... Broadcasting to paired devices")
+        TetherLog("[ClipboardPlugin] Local clipboard changed (\(text.count) characters); sharing it with paired devices")
         broadcastClipboard(content: text)
     }
 
@@ -110,8 +116,22 @@ public final class ClipboardPlugin: TetherPlugin, @unchecked Sendable {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(content, forType: .string)
             self.lastChangeCount = NSPasteboard.general.changeCount
-            TetherLog("[ClipboardPlugin] Synced clipboard from \(connection.peerDeviceInfo?.deviceName ?? "Device"): \(content.prefix(30))...")
+            TetherLog("[ClipboardPlugin] Synced clipboard from \(connection.peerDeviceInfo?.deviceName ?? "Device") (\(content.count) characters)")
         }
+    }
+
+    /// Pasteboard types that mark a copy as not to be shared or kept
+    /// (nspasteboard.org): passwords from 1Password, Bitwarden, Keychain
+    /// Access and others, and one-off values such as generated codes.
+    nonisolated static let privateTypes: Set<NSPasteboard.PasteboardType> = [
+        NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"),
+        NSPasteboard.PasteboardType("org.nspasteboard.TransientType"),
+        // Older 1Password versions mark copies with their own type only.
+        NSPasteboard.PasteboardType("com.agilebits.onepassword"),
+    ]
+
+    nonisolated static func isPrivate(_ types: [NSPasteboard.PasteboardType]) -> Bool {
+        types.contains(where: privateTypes.contains)
     }
 
     public func broadcastClipboard(content: String) {
