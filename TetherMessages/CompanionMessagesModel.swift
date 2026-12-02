@@ -92,6 +92,7 @@ nonisolated enum CompanionContactSearch {
 @Observable
 public final class CompanionMessagesModel {
     public static let shared = CompanionMessagesModel()
+    public static let draftThreadTag: Int64 = Int64.min
 
     public private(set) var connectionState: CompanionConnectionState = .connecting
     public private(set) var snapshot: CompanionSnapshotDTO = .empty
@@ -104,11 +105,10 @@ public final class CompanionMessagesModel {
     public var selectedThreadId: Int64? {
         didSet {
             guard oldValue != selectedThreadId else { return }
-            if selectedThreadId != nil {
-                isComposing = false
-                requestOpenThreadIfNeeded()
-                markSelectedThreadReadIfActivelyViewed()
-            }
+            guard let selectedThreadId, selectedThreadId != Self.draftThreadTag else { return }
+            isComposing = false
+            requestOpenThreadIfNeeded()
+            markSelectedThreadReadIfActivelyViewed()
         }
     }
     public var searchText: String = ""
@@ -170,7 +170,9 @@ public final class CompanionMessagesModel {
     }
 
     public var selectedThread: CompanionConversationDTO? {
-        guard let device = selectedDevice, let selectedThreadId else { return nil }
+        guard let device = selectedDevice,
+              let selectedThreadId,
+              selectedThreadId != Self.draftThreadTag else { return nil }
         return (snapshot.conversationsByDevice[device.id] ?? []).first { $0.threadId == selectedThreadId }
     }
 
@@ -234,17 +236,17 @@ public final class CompanionMessagesModel {
     }
 
     public func startComposing() {
-        if selectedThreadId != nil {
-            threadBeforeComposing = selectedThreadId
+        if let current = selectedThreadId, current != Self.draftThreadTag {
+            threadBeforeComposing = current
         }
         pendingNewRecipientNumber = nil
         isComposing = true
-        selectedThreadId = nil
+        selectedThreadId = Self.draftThreadTag
     }
 
     public func cancelComposing() {
         isComposing = false
-        if selectedThreadId == nil {
+        if selectedThreadId == nil || selectedThreadId == Self.draftThreadTag {
             selectedThreadId = threadBeforeComposing ?? threadsForSelectedDevice.first?.threadId
         }
     }
@@ -496,7 +498,7 @@ public final class CompanionMessagesModel {
             isComposing = false
             if let threadId {
                 selectedThreadId = threadId
-            } else if selectedThreadId == nil {
+            } else if selectedThreadId == nil || selectedThreadId == Self.draftThreadTag {
                 selectedThreadId = threadsForSelectedDevice.first?.threadId
             }
         case .openNewMessage(let deviceId):
@@ -577,6 +579,7 @@ public final class CompanionMessagesModel {
     private func requestOpenThreadIfNeeded() {
         guard let deviceId = selectedDevice?.id,
               let threadId = selectedThreadId,
+              threadId != Self.draftThreadTag,
               let client,
               client.isConnected else { return }
         let cacheKey = "\(deviceId):\(threadId)"

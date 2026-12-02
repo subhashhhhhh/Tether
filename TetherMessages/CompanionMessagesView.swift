@@ -11,7 +11,7 @@ import SwiftUI
 
 struct CompanionMessagesView: View {
     @Bindable var model: CompanionMessagesModel
-    @State private var draftText = ""
+    @State private var draftsByThread: [String: String] = [:]
     @State private var selectedSIMId: Int64?
     @FocusState private var isComposerFocused: Bool
 
@@ -152,14 +152,16 @@ struct CompanionMessagesView: View {
                         Spacer()
                     }
                     .padding(.vertical, 4)
-                    .tag(Int64?.none)
+                    .contentShape(Rectangle())
+                    .tag(CompanionMessagesModel.draftThreadTag)
                 }
 
-                ForEach(model.threadsForSelectedDevice) { thread in
+                ForEach(model.threadsForSelectedDevice, id: \.threadId) { thread in
                     CompanionThreadRow(thread: thread)
-                        .tag(Optional(thread.threadId))
+                        .tag(thread.threadId)
                 }
             }
+            .id(model.selectedDevice?.id)
             .listStyle(.inset)
             .scrollContentBackground(.hidden)
 
@@ -213,6 +215,7 @@ struct CompanionMessagesView: View {
                     onRetryPending: model.retryPendingSend,
                     onDismissPending: model.dismissPendingSend
                 )
+                .id(thread.id)
 
                 composerBar(
                     isEnabled: !thread.addresses.isEmpty && model.connectionState == .connected,
@@ -228,18 +231,26 @@ struct CompanionMessagesView: View {
 
     private func composerBar(
         isEnabled: Bool,
-        thread: CompanionConversationDTO?,
+        thread: CompanionConversationDTO,
         send: @escaping (String, Int64?) -> Void
     ) -> some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            TextField("Text Message", text: $draftText, axis: .vertical)
+        let draftBinding = Binding<String>(
+            get: { draftsByThread[thread.id, default: ""] },
+            set: { draftsByThread[thread.id] = $0 }
+        )
+        let currentDraft = draftsByThread[thread.id, default: ""]
+
+        return HStack(alignment: .bottom, spacing: 8) {
+            TextField("Text Message", text: draftBinding, axis: .vertical)
                 .textFieldStyle(.plain)
                 .lineLimit(1...6)
                 .focused($isComposerFocused)
-                .onSubmit { submit(isEnabled: isEnabled, send: send) }
+                .onSubmit { submit(threadId: thread.id, isEnabled: isEnabled, send: send) }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
                 .background(.quaternary.opacity(0.6), in: .capsule)
+                .contentShape(.capsule)
+                .simultaneousGesture(TapGesture().onEnded { isComposerFocused = true })
 
             HStack(alignment: .center, spacing: 8) {
                 if let sims = model.selectedDevice?.sims, sims.count > 1 {
@@ -261,30 +272,30 @@ struct CompanionMessagesView: View {
                 }
 
                 Button("Send", systemImage: "arrow.up.circle.fill") {
-                    submit(isEnabled: isEnabled, send: send)
+                    submit(threadId: thread.id, isEnabled: isEnabled, send: send)
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
                 .font(.title)
                 .foregroundStyle(.tint)
-                .disabled(!isEnabled || draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(!isEnabled || currentDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 .keyboardShortcut(.return, modifiers: .command)
             }
             .padding(.bottom, 3.5)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .onChange(of: thread?.threadId, initial: true) {
+        .onChange(of: thread.threadId, initial: true) {
             selectedSIMId = model.defaultSIMId(for: thread)
         }
     }
 
-    private func submit(isEnabled: Bool, send: (String, Int64?) -> Void) {
-        let trimmed = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func submit(threadId: String, isEnabled: Bool, send: (String, Int64?) -> Void) {
+        let trimmed = draftsByThread[threadId, default: ""].trimmingCharacters(in: .whitespacesAndNewlines)
         guard isEnabled, !trimmed.isEmpty else { return }
         let simsCount = model.selectedDevice?.sims.count ?? 0
         send(trimmed, simsCount > 1 ? selectedSIMId : nil)
-        draftText = ""
+        draftsByThread[threadId] = ""
         isComposerFocused = true
     }
 }
@@ -339,6 +350,7 @@ private struct CompanionThreadRow: View {
             }
         }
         .padding(.vertical, 4)
+        .contentShape(Rectangle())
     }
 }
 
@@ -628,6 +640,8 @@ private struct CompanionNewConversationView: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                     .background(.quaternary.opacity(0.6), in: .capsule)
+                    .contentShape(.capsule)
+                    .simultaneousGesture(TapGesture().onEnded { isMessageFocused = true })
 
                 Button("Send", systemImage: "arrow.up.circle.fill", action: submitNew)
                     .labelStyle(.iconOnly)
