@@ -483,6 +483,7 @@ public final class TetherService: ObservableObject, UDPDiscoveryDelegate, MDNSDi
 
     public func unpair(deviceId: String) {
         contactsPlugin.forget(deviceId: deviceId)
+        smsPlugin.removeDevice(deviceId: deviceId)
         dismissPairingRequestNotification(deviceId: deviceId)
         connectionLock.withLock {
             activeDeviceIds.remove(deviceId)

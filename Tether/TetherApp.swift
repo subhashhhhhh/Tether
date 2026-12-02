@@ -7,7 +7,12 @@ import SwiftUI
 
 @main
 struct TetherApp: App {
+    @NSApplicationDelegateAdaptor(TetherAppDelegate.self) private var appDelegate
     @State private var appModel: TetherAppModel
+    @State private var lifecycle = AppLifecycleController.shared
+    @State private var menuBarPrefs = MenuBarMessagingPreferences.shared
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     init() {
         #if DEBUG
@@ -63,9 +68,16 @@ struct TetherApp: App {
     }
 
     var body: some Scene {
-        MenuBarExtra("Tether", image: appModel.statusMenuBarImageName) {
+        let _ = configureLifecycleBridgesIfNeeded()
+
+        MenuBarExtra(isInserted: $lifecycle.showsMenuBarItem) {
             MenuBarView(appModel: appModel)
                 .tetherMotionPreference()
+        } label: {
+            MenuBarStatusLabel(
+                imageName: appModel.statusMenuBarImageName,
+                unreadCount: menuBarPrefs.showMenuBarUnreadIndicator ? appModel.totalUnreadMessageCount : 0
+            )
         }
         .menuBarExtraStyle(.window)
 
@@ -74,7 +86,7 @@ struct TetherApp: App {
                 .tetherMotionPreference()
         }
         .defaultSize(width: 1040, height: 700)
-        .defaultLaunchBehavior(Self.demoSection == nil ? .automatic : .presented)
+        .defaultLaunchBehavior(Self.demoSection == nil ? .suppressed : .presented)
         .windowToolbarStyle(.unified)
         .commands {
             TetherCommands(appModel: appModel)
@@ -84,5 +96,58 @@ struct TetherApp: App {
             SettingsView(viewModel: .shared)
                 .tetherMotionPreference()
         }
+    }
+
+    private func configureLifecycleBridgesIfNeeded() {
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        guard lifecycle.openMainWindowAction == nil else { return }
+        let openWin = openWindow
+        let openSet = openSettings
+        let model = appModel
+        let controller = lifecycle
+        DispatchQueue.main.async {
+            if controller.openMainWindowAction == nil {
+                controller.openMainWindowAction = { forReopen in
+                    if model.pendingRoute == nil {
+                        model.pendingRoute = model.routeForWindowOpen(forReopen: forReopen)
+                    }
+                    openWin(id: "main")
+                }
+            }
+            if controller.openSettingsWindowAction == nil {
+                controller.openSettingsWindowAction = {
+                    openSet()
+                }
+            }
+            if controller.handleDroppedFiles == nil {
+                controller.handleDroppedFiles = { urls in
+                    guard let device = model.primaryDevice else { return false }
+                    let files = urls.filter(\.isFileURL)
+                    guard !files.isEmpty else { return false }
+                    device.sendFiles(files)
+                    return true
+                }
+            }
+        }
+    }
+}
+
+private struct MenuBarStatusLabel: View {
+    let imageName: String
+    let unreadCount: Int
+
+    private var badgeText: String? {
+        MenuBarMessagePreviewFormatter.menuBarBadgeText(unreadCount: unreadCount)
+    }
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(imageName)
+            if let badgeText {
+                Text(badgeText)
+                    .font(.caption.monospacedDigit().weight(.semibold))
+            }
+        }
+        .accessibilityLabel(unreadCount > 0 ? "Tether, \(unreadCount) unread messages" : "Tether")
     }
 }

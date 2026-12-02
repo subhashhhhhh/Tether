@@ -95,7 +95,15 @@ public final class TelephonyPlugin: TetherPlugin, @unchecked Sendable {
             content.subtitle = "Call in progress"
         case "sms":
             content.title = "Message from \(who)"
-            content.body = packet.string(for: "messageBody") ?? ""
+            let bodyText = packet.string(for: "messageBody") ?? ""
+            content.body = bodyText
+            content.userInfo = [
+                "deviceId": deviceId,
+                "phoneNumber": number ?? "",
+                "contactName": name ?? "",
+                "text": bodyText,
+                "isTelephonySMS": true
+            ]
         default:
             TetherLog("[TelephonyPlugin] Ignoring unknown telephony event '\(event)'")
             return

@@ -44,6 +44,9 @@ public final class DeviceViewModel: Identifiable, Hashable {
 
     public var transfers: [TransferItem]
     public var smsThreads: [SMSConversation]
+    public var localReadWatermarks: [Int64: ThreadReadWatermark] = [:]
+    public var unreadMessageCount: Int = 0
+    public var unreadAccuracy: UnreadCountAccuracy = .complete
     /// The phone's contacts, for names and photos instead of numbers.
     var contacts = ContactBook()
     public var commands: [RemoteCommand]
@@ -75,6 +78,7 @@ public final class DeviceViewModel: Identifiable, Hashable {
     public var onRefreshMessages: (() -> Void)?
     public var onOpenThread: ((Int64) -> Void)?
     public var onLoadEarlierMessages: ((Int64) -> Void)?
+    public var onMarkThreadRead: ((Int64) -> Void)?
     public var onSetVolume: ((Float) -> Void)?
     public var onMediaAction: ((String) -> Void)?
     public var onReplyToNotification: ((PhoneNotification, String) -> Void)?
@@ -209,6 +213,33 @@ public final class DeviceViewModel: Identifiable, Hashable {
     public func refreshMessages() { onRefreshMessages?() }
     public func openThread(_ threadId: Int64) { onOpenThread?(threadId) }
     public func loadEarlierMessages(_ threadId: Int64) { onLoadEarlierMessages?(threadId) }
+
+    public func markThreadRead(_ threadId: Int64) {
+        if let onMarkThreadRead {
+            onMarkThreadRead(threadId)
+        } else if let thread = smsThreads.first(where: { $0.threadId == threadId }),
+                  let newest = thread.messages.max(by: { $0.timestampMs < $1.timestampMs }) {
+            localReadWatermarks[threadId] = ThreadReadWatermark(
+                lastReadTimestampMs: newest.timestampMs,
+                lastReadMessageId: newest.messageId
+            )
+            unreadMessageCount = smsThreads.reduce(0) { $0 + unreadCount(for: $1) }
+        }
+    }
+
+    public func unreadCount(for thread: SMSConversation) -> Int {
+        guard let watermark = localReadWatermarks[thread.threadId] else {
+            return thread.unreadCount
+        }
+        return thread.unreadCount { message in
+            if message.timestampMs < watermark.lastReadTimestampMs { return true }
+            if message.timestampMs > watermark.lastReadTimestampMs { return false }
+            if let msgId = message.messageId, let wmId = watermark.lastReadMessageId {
+                return msgId <= wmId
+            }
+            return watermark.lastReadMessageId == nil
+        }
+    }
     public func setVolume(_ val: Float) { onSetVolume?(val) }
     public func playPauseMedia() { onMediaAction?("PlayPause") }
     public func nextMedia() { onMediaAction?("Next") }
@@ -265,6 +296,7 @@ extension DeviceViewModel {
         )
         phone.canSetVolume = true
         phone.sims = [PhoneSIM(id: 1, number: 1, networkType: "5G"), PhoneSIM(id: 2, number: 2, networkType: "4G")]
+        phone.unreadMessageCount = phone.smsThreads.reduce(0) { $0 + $1.unreadCount }
         return phone
     }
 

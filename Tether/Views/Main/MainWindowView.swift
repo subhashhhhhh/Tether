@@ -8,32 +8,6 @@
 
 import SwiftUI
 
-enum DeviceSection: String, CaseIterable, Identifiable {
-    case overview, messages, notifications, files, commands
-
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .overview: "Overview"
-        case .messages: "Messages"
-        case .notifications: "Notifications"
-        case .files: "Files"
-        case .commands: "Commands"
-        }
-    }
-
-    var systemImage: String {
-        switch self {
-        case .overview: "iphone.gen3"
-        case .messages: "message"
-        case .notifications: "bell"
-        case .files: "folder"
-        case .commands: "terminal"
-        }
-    }
-}
-
 /// What the sidebar can select. Selecting a device shows its overview.
 enum SidebarItem: Hashable {
     case device(String)
@@ -61,13 +35,21 @@ public struct MainWindowView: View {
     @Bindable var appModel: TetherAppModel
     @State private var selection: SidebarItem?
     @State private var section: DeviceSection
+    @State private var requestedThreadId: Int64?
+    @State private var composeRequestNonce: UUID?
+    private let tracksNavigationPreferences: Bool
 
     public init(appModel: TetherAppModel) {
-        self.init(appModel: appModel, initialSection: .overview)
+        self.init(
+            appModel: appModel,
+            initialSection: AppNavigationPreferences.shared.resolveSection(forReopen: false),
+            tracksNavigationPreferences: true
+        )
     }
 
-    init(appModel: TetherAppModel, initialSection: DeviceSection) {
+    init(appModel: TetherAppModel, initialSection: DeviceSection, tracksNavigationPreferences: Bool = false) {
         self.appModel = appModel
+        self.tracksNavigationPreferences = tracksNavigationPreferences
         _selection = State(initialValue: appModel.selectedDeviceId.map(SidebarItem.device))
         _section = State(initialValue: initialSection)
     }
@@ -101,6 +83,15 @@ public struct MainWindowView: View {
             )
         }
         .onAppear { appModel.checkNotificationStatus() }
+        .background(MainWindowReferenceBinder())
+        .onChange(of: appModel.pendingRoute, initial: true) {
+            consumePendingRoute()
+        }
+        .onChange(of: section) {
+            if tracksNavigationPreferences {
+                AppNavigationPreferences.shared.recordOpenedSection(section)
+            }
+        }
         .onChange(of: selection) {
             if let id = selection?.deviceId, id != appModel.selectedDeviceId {
                 appModel.selectedDeviceId = id
@@ -114,6 +105,23 @@ public struct MainWindowView: View {
         }
     }
 
+    private func consumePendingRoute() {
+        guard let route = appModel.pendingRoute else { return }
+        if let targetDeviceId = route.deviceId,
+           appModel.allDevices.contains(where: { $0.id == targetDeviceId }) {
+            appModel.selectedDeviceId = targetDeviceId
+            selection = .device(targetDeviceId)
+        }
+        section = route.section
+        if route.startComposing {
+            requestedThreadId = nil
+            composeRequestNonce = UUID()
+        } else if let threadId = route.threadId {
+            requestedThreadId = threadId
+        }
+        appModel.pendingRoute = nil
+    }
+
     @ViewBuilder
     private var detail: some View {
         if let selection, let device = appModel.allDevices.first(where: { $0.id == selection.deviceId }) {
@@ -121,6 +129,8 @@ public struct MainWindowView: View {
                 device: device,
                 appModel: appModel,
                 section: device.isConnected ? section : .overview,
+                requestedThreadId: $requestedThreadId,
+                composeTrigger: $composeRequestNonce,
                 onSelectSection: { section = $0 },
                 onConnectByIP: { appModel.isShowingConnectByIP = true }
             )
@@ -233,7 +243,7 @@ private struct SidebarRowView: View {
     private func badgeCount(for section: DeviceSection) -> Int {
         switch section {
         case .notifications: row.device.notifications.count
-        case .messages: row.device.smsThreads.reduce(0) { $0 + $1.unreadCount }
+        case .messages: row.device.smsThreads.reduce(0) { $0 + row.device.unreadCount(for: $1) }
         case .files: row.device.activeTransferCount
         case .overview, .commands: 0
         }
@@ -280,6 +290,16 @@ struct TetherCommands: Commands {
             Button("Check for Updates…") { UpdateController.shared.checkForUpdates() }
         }
 
+        CommandGroup(replacing: .newItem) {
+            Button("New Message") {
+                openWindow(id: "main")
+                NSApp.activate(ignoringOtherApps: true)
+                appModel.openNewMessage()
+            }
+            .keyboardShortcut("n", modifiers: .command)
+            .disabled(appModel.primaryDevice == nil)
+        }
+
         CommandGroup(after: .newItem) {
             Button("Connect by Address…") {
                 openWindow(id: "main")
@@ -316,6 +336,27 @@ struct TetherCommands: Commands {
 
             Button("Ping") { device?.ping() }
                 .disabled(device == nil)
+        }
+    }
+}
+
+private struct MainWindowReferenceBinder: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let view = WindowTrackingNSView()
+        view.onWindowChange = { window in
+            AppLifecycleController.shared.mainWindow = window
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    private final class WindowTrackingNSView: NSView {
+        var onWindowChange: ((NSWindow?) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            onWindowChange?(window)
         }
     }
 }

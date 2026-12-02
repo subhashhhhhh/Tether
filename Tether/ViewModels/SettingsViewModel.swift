@@ -25,6 +25,48 @@ public final class SettingsViewModel {
     public var notificationAuthStatus: UNAuthorizationStatus = .notDetermined
     public var isAccessibilityTrusted: Bool = false
     public var tailscaleStatus: TailscaleStatus = .notInstalled
+    public var presentationMode: AppPresentationMode = .menuBarOnly {
+        didSet {
+            guard !isMockMode, oldValue != presentationMode else { return }
+            AppLifecycleController.shared.presentationMode = presentationMode
+        }
+    }
+    public var includeSMSNotificationsInBadge: Bool = false {
+        didSet {
+            guard !isMockMode, oldValue != includeSMSNotificationsInBadge else { return }
+            DockBadgeController.shared.includeSMSNotificationsFallback = includeSMSNotificationsInBadge
+        }
+    }
+    public var defaultLandingSection: DefaultLandingSection = .overview {
+        didSet {
+            guard !isMockMode, oldValue != defaultLandingSection else { return }
+            AppNavigationPreferences.shared.defaultLandingSection = defaultLandingSection
+        }
+    }
+    public var messagesFirstMode: Bool = false {
+        didSet {
+            guard !isMockMode, oldValue != messagesFirstMode else { return }
+            AppNavigationPreferences.shared.messagesFirstMode = messagesFirstMode
+        }
+    }
+    public var showMenuBarUnreadIndicator: Bool = true {
+        didSet {
+            guard !isMockMode, oldValue != showMenuBarUnreadIndicator else { return }
+            MenuBarMessagingPreferences.shared.showMenuBarUnreadIndicator = showMenuBarUnreadIndicator
+        }
+    }
+    public var showMenuBarRecentUnread: Bool = false {
+        didSet {
+            guard !isMockMode, oldValue != showMenuBarRecentUnread else { return }
+            MenuBarMessagingPreferences.shared.showMenuBarRecentUnread = showMenuBarRecentUnread
+        }
+    }
+    public var hideMenuBarMessagePreviews: Bool = false {
+        didSet {
+            guard !isMockMode, oldValue != hideMenuBarMessagePreviews else { return }
+            MenuBarMessagingPreferences.shared.hideMenuBarMessagePreviews = hideMenuBarMessagePreviews
+        }
+    }
     public var isTailscaleDiscoveryEnabled: Bool = TailscaleDiscovery.isEnabled {
         didSet {
             guard !isMockMode, oldValue != isTailscaleDiscoveryEnabled else { return }
@@ -39,6 +81,13 @@ public final class SettingsViewModel {
     public init(isMock: Bool = false) {
         self.isMockMode = isMock
         if !isMock {
+            self.presentationMode = AppLifecycleController.shared.presentationMode
+            self.includeSMSNotificationsInBadge = DockBadgeController.shared.includeSMSNotificationsFallback
+            self.defaultLandingSection = AppNavigationPreferences.shared.defaultLandingSection
+            self.messagesFirstMode = AppNavigationPreferences.shared.messagesFirstMode
+            self.showMenuBarUnreadIndicator = MenuBarMessagingPreferences.shared.showMenuBarUnreadIndicator
+            self.showMenuBarRecentUnread = MenuBarMessagingPreferences.shared.showMenuBarRecentUnread
+            self.hideMenuBarMessagePreviews = MenuBarMessagingPreferences.shared.hideMenuBarMessagePreviews
             refresh()
             TetherService.shared.$tailscaleStatus
                 .receive(on: DispatchQueue.main)
@@ -49,6 +98,13 @@ public final class SettingsViewModel {
 
     public func refresh() {
         guard !isMockMode else { return }
+        self.presentationMode = AppLifecycleController.shared.presentationMode
+        self.includeSMSNotificationsInBadge = DockBadgeController.shared.includeSMSNotificationsFallback
+        self.defaultLandingSection = AppNavigationPreferences.shared.defaultLandingSection
+        self.messagesFirstMode = AppNavigationPreferences.shared.messagesFirstMode
+        self.showMenuBarUnreadIndicator = MenuBarMessagingPreferences.shared.showMenuBarUnreadIndicator
+        self.showMenuBarRecentUnread = MenuBarMessagingPreferences.shared.showMenuBarRecentUnread
+        self.hideMenuBarMessagePreviews = MenuBarMessagingPreferences.shared.hideMenuBarMessagePreviews
         self.deviceName = DeviceIdentity.shared.deviceName
         self.deviceId = DeviceIdentity.shared.deviceId
         self.certificateFingerprint = DeviceIdentity.shared.certificateFingerprint
