@@ -110,6 +110,11 @@
 			path = TetherShare;
 			sourceTree = "<group>";
 		};
+		38C0110030A1000000A0C001 /* TetherMessagingShared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = TetherMessagingShared;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -151,6 +156,7 @@
 				380DA5B6306B8D3200598FE4 /* TetherTests */,
 				380DA5C0306B8D3200598FE4 /* TetherUITests */,
 				38226D8F307CF7BE00449642 /* TetherShare */,
+				38C0110030A1000000A0C001 /* TetherMessagingShared */,
 				3800AD04308A000000A0B001 /* Vendor */,
 				38F25CBA307F5E5B00B2D78B /* Frameworks */,
 				380DA5A7306B8D3000598FE4 /* Products */,
@@ -196,6 +202,7 @@
 			);
 			fileSystemSynchronizedGroups = (
 				380DA5A8306B8D3000598FE4 /* Tether */,
+				38C0110030A1000000A0C001 /* TetherMessagingShared */,
 			);
 			name = Tether;
 			productName = Tether;
