@@ -167,3 +167,21 @@ private enum SHA256Hex {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 }
+
+@MainActor
+struct UpdaterLocalBuildSafeguardTests {
+    @Test func suppressesAutomaticChecksWhenBundleCannotVerifyUpdates() {
+        #expect(!UpdateController.shouldRunAutomaticBackgroundCheck(canInstall: false, checksAutomatically: true, isCheckDue: true))
+        #expect(!UpdateController.shouldRunAutomaticBackgroundCheck(canInstall: true, checksAutomatically: false, isCheckDue: true))
+        #expect(!UpdateController.shouldRunAutomaticBackgroundCheck(canInstall: true, checksAutomatically: true, isCheckDue: false))
+        #expect(UpdateController.shouldRunAutomaticBackgroundCheck(canInstall: true, checksAutomatically: true, isCheckDue: true))
+    }
+
+    @Test func bundleSignatureRejectsUnsignedOrAdHocBundles() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        #expect(!BundleSignature.isTrusted(tempDir))
+    }
+}

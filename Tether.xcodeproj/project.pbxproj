@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		3800AD02308A000000A0B001 /* MediaRemoteAdapter.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 3800AD01308A000000A0B001 /* MediaRemoteAdapter.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		38226D9A307CF7BF00449642 /* TetherShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 38226D8E307CF7BE00449642 /* TetherShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		38C0110530A1000000A0C001 /* Tether Messages.app in Embed Companion Apps */ = {isa = PBXBuildFile; fileRef = 38C0110130A1000000A0C001 /* Tether Messages.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		38F25CBC307F5E5B00B2D78B /* UniformTypeIdentifiers.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 38F25CBB307F5E5B00B2D78B /* UniformTypeIdentifiers.framework */; };
 /* End PBXBuildFile section */
 
@@ -34,6 +35,13 @@
 			remoteGlobalIDString = 38226D8D307CF7BE00449642;
 			remoteInfo = TetherShare;
 		};
+		38C0110630A1000000A0C001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 380DA59E306B8D3000598FE4 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 38C0110230A1000000A0C001;
+			remoteInfo = TetherMessages;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -55,6 +63,15 @@
 			);
 			name = "Embed Foundation Extensions";
 		};
+		38C0110730A1000000A0C001 /* Embed Companion Apps */ = {
+			isa = PBXCopyFilesBuildPhase;
+			dstPath = "Contents/Applications";
+			dstSubfolder = Wrapper;
+			files = (
+				38C0110530A1000000A0C001 /* Tether Messages.app in Embed Companion Apps */,
+			);
+			name = "Embed Companion Apps";
+		};
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -63,6 +80,7 @@
 		380DA5B3306B8D3200598FE4 /* TetherTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TetherTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		380DA5BD306B8D3200598FE4 /* TetherUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = TetherUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		38226D8E307CF7BE00449642 /* TetherShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = TetherShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		38C0110130A1000000A0C001 /* Tether Messages.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Tether Messages.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		38F25CBB307F5E5B00B2D78B /* UniformTypeIdentifiers.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UniformTypeIdentifiers.framework; path = System/Library/Frameworks/UniformTypeIdentifiers.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
@@ -73,6 +91,13 @@
 				Info.plist,
 			);
 			target = 38226D8D307CF7BE00449642 /* TetherShare */;
+		};
+		38C0110430A1000000A0C001 /* Exceptions for "TetherMessages" folder in "TetherMessages" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 38C0110230A1000000A0C001 /* TetherMessages */;
 		};
 		38E1A7C2309F00A100D15C0D /* Exceptions for "Tether" folder in "Tether" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
@@ -110,6 +135,19 @@
 			path = TetherShare;
 			sourceTree = "<group>";
 		};
+		38C0110030A1000000A0C001 /* TetherMessagingShared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = TetherMessagingShared;
+			sourceTree = "<group>";
+		};
+		38C0110330A1000000A0C001 /* TetherMessages */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				38C0110430A1000000A0C001 /* Exceptions for "TetherMessages" folder in "TetherMessages" target */,
+			);
+			path = TetherMessages;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -133,6 +171,11 @@
 			files = (
 			);
 		};
+		38C0110A30A1000000A0C001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+			);
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -151,6 +194,8 @@
 				380DA5B6306B8D3200598FE4 /* TetherTests */,
 				380DA5C0306B8D3200598FE4 /* TetherUITests */,
 				38226D8F307CF7BE00449642 /* TetherShare */,
+				38C0110330A1000000A0C001 /* TetherMessages */,
+				38C0110030A1000000A0C001 /* TetherMessagingShared */,
 				3800AD04308A000000A0B001 /* Vendor */,
 				38F25CBA307F5E5B00B2D78B /* Frameworks */,
 				380DA5A7306B8D3000598FE4 /* Products */,
@@ -164,6 +209,7 @@
 				380DA5B3306B8D3200598FE4 /* TetherTests.xctest */,
 				380DA5BD306B8D3200598FE4 /* TetherUITests.xctest */,
 				38226D8E307CF7BE00449642 /* TetherShare.appex */,
+				38C0110130A1000000A0C001 /* Tether Messages.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -188,14 +234,17 @@
 				380DA5A4306B8D3000598FE4 /* Resources */,
 				38226D9F307CF7BF00449642 /* Embed Foundation Extensions */,
 				3800AD03308A000000A0B001 /* Embed Frameworks */,
+				38C0110730A1000000A0C001 /* Embed Companion Apps */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				38226D99307CF7BF00449642 /* PBXTargetDependency */,
+				38C0110830A1000000A0C001 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				380DA5A8306B8D3000598FE4 /* Tether */,
+				38C0110030A1000000A0C001 /* TetherMessagingShared */,
 			);
 			name = Tether;
 			productName = Tether;
@@ -262,6 +311,25 @@
 			productReference = 38226D8E307CF7BE00449642 /* TetherShare.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		38C0110230A1000000A0C001 /* TetherMessages */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 38C0110E30A1000000A0C001 /* Build configuration list for PBXNativeTarget "TetherMessages" */;
+			buildPhases = (
+				38C0110930A1000000A0C001 /* Sources */,
+				38C0110A30A1000000A0C001 /* Frameworks */,
+				38C0110B30A1000000A0C001 /* Resources */,
+			);
+			buildRules = (
+			);
+			fileSystemSynchronizedGroups = (
+				38C0110330A1000000A0C001 /* TetherMessages */,
+				38C0110030A1000000A0C001 /* TetherMessagingShared */,
+			);
+			name = TetherMessages;
+			productName = "Tether Messages";
+			productReference = 38C0110130A1000000A0C001 /* Tether Messages.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -286,6 +354,9 @@
 					38226D8D307CF7BE00449642 = {
 						CreatedOnToolsVersion = 27.0;
 					};
+					38C0110230A1000000A0C001 = {
+						CreatedOnToolsVersion = 27.0;
+					};
 				};
 			};
 			buildConfigurationList = 380DA5A1306B8D3000598FE4 /* Build configuration list for PBXProject "Tether" */;
@@ -306,6 +377,7 @@
 				380DA5B2306B8D3200598FE4 /* TetherTests */,
 				380DA5BC306B8D3200598FE4 /* TetherUITests */,
 				38226D8D307CF7BE00449642 /* TetherShare */,
+				38C0110230A1000000A0C001 /* TetherMessages */,
 			);
 		};
 /* End PBXProject section */
@@ -327,6 +399,11 @@
 			);
 		};
 		38226D8C307CF7BE00449642 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+			);
+		};
+		38C0110B30A1000000A0C001 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			files = (
 			);
@@ -354,6 +431,11 @@
 			files = (
 			);
 		};
+		38C0110930A1000000A0C001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+			);
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -371,6 +453,11 @@
 			isa = PBXTargetDependency;
 			target = 38226D8D307CF7BE00449642 /* TetherShare */;
 			targetProxy = 38226D98307CF7BF00449642 /* PBXContainerItemProxy */;
+		};
+		38C0110830A1000000A0C001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 38C0110230A1000000A0C001 /* TetherMessages */;
+			targetProxy = 38C0110630A1000000A0C001 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -741,6 +828,64 @@
 			};
 			name = Release;
 		};
+		38C0110C30A1000000A0C001 /* Debug configuration for PBXNativeTarget "TetherMessages" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 13;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TetherMessages/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Tether Messages";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Subhash. Licensed under GPL-2.0.";
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.9.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.subhashh.Tether.Messages;
+				PRODUCT_NAME = "Tether Messages";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		38C0110D30A1000000A0C001 /* Release configuration for PBXNativeTarget "TetherMessages" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 13;
+				ENABLE_APP_SANDBOX = NO;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = TetherMessages/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Tether Messages";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "© 2026 Subhash. Licensed under GPL-2.0.";
+				LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks";
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
+				MARKETING_VERSION = 1.9.1;
+				PRODUCT_BUNDLE_IDENTIFIER = com.subhashh.Tether.Messages;
+				PRODUCT_NAME = "Tether Messages";
+				SDKROOT = macosx;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -781,6 +926,14 @@
 			buildConfigurations = (
 				38226D9D307CF7BF00449642 /* Debug configuration for PBXNativeTarget "TetherShare" */,
 				38226D9E307CF7BF00449642 /* Release configuration for PBXNativeTarget "TetherShare" */,
+			);
+			defaultConfigurationName = Release;
+		};
+		38C0110E30A1000000A0C001 /* Build configuration list for PBXNativeTarget "TetherMessages" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				38C0110C30A1000000A0C001 /* Debug configuration for PBXNativeTarget "TetherMessages" */,
+				38C0110D30A1000000A0C001 /* Release configuration for PBXNativeTarget "TetherMessages" */,
 			);
 			defaultConfigurationName = Release;
 		};

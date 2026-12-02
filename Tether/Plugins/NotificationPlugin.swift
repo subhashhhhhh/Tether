@@ -343,6 +343,8 @@ public final class NotificationPlugin: NSObject, ObservableObject, TetherPlugin,
             "deviceId": item.deviceId,
             "notifId": item.id,
             "appName": item.appName,
+            "title": item.title,
+            "text": item.text,
             "replyId": item.replyId ?? "",
             "code": item.code ?? ""
         ]
@@ -470,6 +472,48 @@ public final class NotificationPlugin: NSObject, ObservableObject, TetherPlugin,
                 }
             }
             return
+        }
+
+        // Clicking an SMS/Messages notification activates Tether and routes straight
+        // to the matching conversation, or safely falls back to the device's Messages list.
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+            let notifId = userInfo["notifId"] as? String ?? ""
+            let appName = userInfo["appName"] as? String ?? ""
+            let isTelephonySMS = (userInfo["isTelephonySMS"] as? Bool) == true
+            if isTelephonySMS || SMSNotificationMatcher.isSMSApp(appName: appName, notificationId: notifId) {
+                let deviceId = userInfo["deviceId"] as? String
+                let title: String
+                if isTelephonySMS {
+                    let contactName = (userInfo["contactName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let phoneNumber = (userInfo["phoneNumber"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    title = (contactName?.isEmpty == false ? contactName : nil) ?? phoneNumber ?? ""
+                } else {
+                    title = (userInfo["title"] as? String) ?? ""
+                }
+                let text = (userInfo["text"] as? String) ?? response.notification.request.content.body
+
+                Task { @MainActor in
+                    let targetDeviceId = deviceId ?? TetherAppModel.shared.primaryDevice?.id
+                    let matchedThreadId: Int64?
+                    if let targetDeviceId {
+                        let threads = TetherService.shared.smsPlugin.conversations(for: targetDeviceId)
+                        let contacts = TetherService.shared.contactsPlugin.books[targetDeviceId] ?? ContactBook()
+                        matchedThreadId = SMSNotificationMatcher.matchThreadId(
+                            title: title,
+                            text: text,
+                            threads: threads,
+                            contacts: contacts
+                        )
+                    } else {
+                        matchedThreadId = nil
+                    }
+                    if !TetherAppModel.shared.routeOpenMessages(deviceId: targetDeviceId, threadId: matchedThreadId) {
+                        AppLifecycleController.shared.requestOpenMainWindow(forReopen: false)
+                    }
+                    completionHandler()
+                }
+                return
+            }
         }
 
         guard let deviceId = userInfo["deviceId"] as? String,

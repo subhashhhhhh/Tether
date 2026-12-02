@@ -11,12 +11,16 @@ import AppKit
 
 public struct MenuBarView: View {
     @Bindable var appModel: TetherAppModel
+    @Bindable var menuBarPrefs: MenuBarMessagingPreferences
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
     @State private var isDropTargeted = false
+    @State private var replyingThreadKey: String?
+    @FocusState private var isQuickReplyFocused: Bool
 
-    public init(appModel: TetherAppModel) {
+    public init(appModel: TetherAppModel, menuBarPrefs: MenuBarMessagingPreferences? = nil) {
         self.appModel = appModel
+        self.menuBarPrefs = menuBarPrefs ?? .shared
     }
 
     public var body: some View {
@@ -46,10 +50,36 @@ public struct MenuBarView: View {
                     .staggeredEntrance(3)
             }
 
+            if menuBarPrefs.showMenuBarRecentUnread {
+                let unreadThreads = appModel.recentUnreadConversations(limit: 4)
+                if !unreadThreads.isEmpty {
+                    unreadMessagesCard(unreadThreads)
+                        .staggeredEntrance(3)
+                }
+            }
+
             VStack(spacing: 0) {
                 if let release = UpdateController.shared.availableRelease {
                     MenuRow(title: "Update to Tether \(release.version)…", systemImage: "arrow.down.circle") {
                         UpdateController.shared.showWindow()
+                    }
+                }
+                if !appModel.connectedDevices.isEmpty {
+                    MenuRow(
+                        title: "Open Messages",
+                        systemImage: "message",
+                        badgeCount: appModel.totalUnreadMessageCount
+                    ) {
+                        if !appModel.routeOpenMessages() {
+                            openMainWindow()
+                        }
+                    }
+                }
+                if appModel.primaryDevice != nil {
+                    MenuRow(title: "New Message", systemImage: "square.and.pencil") {
+                        if !appModel.routeNewMessage() {
+                            openMainWindow()
+                        }
                     }
                 }
                 MenuRow(title: "Open Tether", systemImage: "macwindow") { openMainWindow() }
@@ -298,7 +328,111 @@ public struct MenuBarView: View {
 
     private func openMainWindow() {
         openWindow(id: "main")
-        NSApp.activate()
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func unreadMessagesCard(_ previews: [UnreadThreadPreview]) -> some View {
+        PopoverCard {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Unread Messages")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if let badge = MenuBarMessagePreviewFormatter.menuBarBadgeText(unreadCount: appModel.totalUnreadMessageCount) {
+                        Text(appModel.unreadAccuracy == .partial ? "\(badge)+" : badge)
+                            .font(.caption2.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                ForEach(Array(previews.enumerated()), id: \.element.id) { index, preview in
+                    if index > 0 { Divider() }
+                    unreadConversationRow(preview)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func unreadConversationRow(_ preview: UnreadThreadPreview) -> some View {
+        let formatted = MenuBarMessagePreviewFormatter.format(
+            sender: preview.device.title(for: preview.thread),
+            snippet: preview.thread.snippet,
+            unreadCount: preview.unreadCount,
+            hidePreviews: menuBarPrefs.hideMenuBarMessagePreviews
+        )
+        let isReplying = replyingThreadKey == preview.id
+        let draftBinding = Binding<String>(
+            get: { appModel.quickReplyDraft(deviceId: preview.device.id, threadId: preview.thread.threadId) },
+            set: { appModel.setQuickReplyDraft($0, deviceId: preview.device.id, threadId: preview.thread.threadId) }
+        )
+
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 8) {
+                Button {
+                    if !appModel.routeOpenMessages(deviceId: preview.device.id, threadId: preview.thread.threadId) {
+                        openMainWindow()
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(.tint)
+                                .frame(width: 6, height: 6)
+                            Text(formatted.title)
+                                .font(.subheadline.weight(.semibold))
+                                .lineLimit(1)
+                            if appModel.connectedDevices.count > 1 {
+                                Text("· \(preview.device.name)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Text(formatted.snippet)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+
+                Button(isReplying ? "Cancel" : "Reply") {
+                    if isReplying {
+                        replyingThreadKey = nil
+                    } else {
+                        replyingThreadKey = preview.id
+                        isQuickReplyFocused = true
+                    }
+                }
+                .controlSize(.small)
+                .buttonStyle(.borderless)
+            }
+
+            if isReplying {
+                HStack(spacing: 6) {
+                    TextField("Reply…", text: draftBinding)
+                        .textFieldStyle(.roundedBorder)
+                        .controlSize(.small)
+                        .focused($isQuickReplyFocused)
+                        .onSubmit {
+                            if appModel.sendQuickReply(deviceId: preview.device.id, threadId: preview.thread.threadId) {
+                                replyingThreadKey = nil
+                            }
+                        }
+                    Button("Send") {
+                        if appModel.sendQuickReply(deviceId: preview.device.id, threadId: preview.thread.threadId) {
+                            replyingThreadKey = nil
+                        }
+                    }
+                    .controlSize(.small)
+                    .disabled(draftBinding.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
     }
 }
 
@@ -331,18 +465,29 @@ private struct StatusDotLabelStyle: LabelStyle {
 private struct MenuRow: View {
     let title: String
     let systemImage: String
+    var badgeCount: Int = 0
     let action: () -> Void
     @State private var isHovering = false
 
     var body: some View {
         Button(action: action) {
-            Label(title, systemImage: systemImage)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 5)
-                .foregroundStyle(isHovering ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                .background(isHovering ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 6, style: .continuous))
-                .contentShape(.rect)
+            HStack {
+                Label(title, systemImage: systemImage)
+                Spacer()
+                if let badge = MenuBarMessagePreviewFormatter.menuBarBadgeText(unreadCount: badgeCount) {
+                    Text(badge)
+                        .font(.caption2.monospacedDigit().weight(.semibold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(isHovering ? AnyShapeStyle(.white.opacity(0.25)) : AnyShapeStyle(.quaternary), in: .capsule)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .foregroundStyle(isHovering ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            .background(isHovering ? AnyShapeStyle(.tint) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 6, style: .continuous))
+            .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .onHover { isHovering = $0 }

@@ -25,6 +25,13 @@ public struct PairRequestViewModel: Identifiable, Sendable {
     }
 }
 
+public struct UnreadThreadPreview: Identifiable {
+    public var id: String { "\(device.id):\(thread.threadId)" }
+    public let device: DeviceViewModel
+    public let thread: SMSConversation
+    public let unreadCount: Int
+}
+
 @Observable
 @MainActor
 public final class TetherAppModel {
@@ -38,6 +45,7 @@ public final class TetherAppModel {
     public var isShowingConnectByIP = false
     public var isRunning: Bool = false
     public var notificationAuthStatus: UNAuthorizationStatus = .authorized
+    public var pendingRoute: MainWindowRoute?
 
     public var isNotificationPermissionDenied: Bool {
         notificationAuthStatus == .denied
@@ -46,6 +54,7 @@ public final class TetherAppModel {
     @ObservationIgnored private var cancellables = Set<AnyCancellable>()
     @ObservationIgnored private var deviceCache: [String: DeviceViewModel] = [:]
     @ObservationIgnored private var isMockMode: Bool = false
+    private var quickReplyDrafts: [String: String] = [:]
 
     /// Paired devices first (connected, then offline), as shown in the sidebar.
     public var pairedDevices: [DeviceViewModel] {
@@ -71,9 +80,33 @@ public final class TetherAppModel {
         connectedDevices.isEmpty ? "MenuBarDisconnected" : "MenuBarConnected"
     }
 
+    public var totalUnreadMessageCount: Int {
+        if isMockMode {
+            return connectedDevices.reduce(0) { $0 + $1.unreadMessageCount }
+        }
+        return DockBadgeController.shared.summary.totalCount
+    }
+
+    public var unreadAccuracy: UnreadCountAccuracy {
+        if isMockMode {
+            return connectedDevices.contains { $0.unreadAccuracy == .partial } ? .partial : .complete
+        }
+        return DockBadgeController.shared.summary.accuracy
+    }
+
     public init(isMock: Bool = false) {
         self.isMockMode = isMock
         if !isMock {
+            DockBadgeController.shared.onPreferenceChange = { [weak self] in
+                self?.updateDevicePluginStates()
+            }
+            DockBadgeController.shared.onSummaryChange = { [weak self] in
+                _ = self
+                CompanionMessagingServer.shared.scheduleSnapshotBroadcast()
+            }
+            AppLifecycleController.shared.dockMenuBuilder = { [weak self] in
+                self?.buildDockMenu()
+            }
             setupLiveSubscriptions()
             rebuildDeviceLists()
             checkNotificationStatus()
@@ -261,13 +294,16 @@ public final class TetherAppModel {
         }
         vm.onOpenThread = { threadId in
             guard let conn = service.connectedDevices[deviceId] else { return }
+            service.smsPlugin.setActiveThread(threadId, for: deviceId)
             service.smsPlugin.requestConversation(threadId: threadId, connection: conn)
         }
         vm.onLoadEarlierMessages = { threadId in
             guard let conn = service.connectedDevices[deviceId] else { return }
-            DispatchQueue.global(qos: .userInitiated).async {
-                service.smsPlugin.requestEarlierMessages(threadId: threadId, connection: conn)
-            }
+            service.smsPlugin.requestEarlierMessages(threadId: threadId, connection: conn)
+        }
+        vm.onMarkThreadRead = { [weak self] threadId in
+            service.smsPlugin.markThreadReadLocally(deviceId: deviceId, threadId: threadId)
+            self?.updateDevicePluginStates()
         }
         vm.onSetVolume = { val in service.setPhoneVolume(Int(val * 100), deviceId: deviceId) }
         vm.onMediaAction = { action in service.mediaAction(action, deviceId: deviceId) }
@@ -282,10 +318,26 @@ public final class TetherAppModel {
     private func updateDevicePluginStates() {
         guard !isMockMode else { return }
         let service = TetherService.shared
-        let threads = service.smsPlugin.conversations.values.sorted { $0.lastDate > $1.lastDate }
+        let allWatermarks = service.smsPlugin.readStateStore.allWatermarks()
+        let includeFallback = DockBadgeController.shared.includeSMSNotificationsFallback
+        var connectedSummaries: [String: DeviceUnreadSummary] = [:]
 
         for dev in connectedDevices {
             let id = dev.id
+            let threads = service.smsPlugin.conversations(for: id)
+            let contacts = service.contactsPlugin.books[id] ?? ContactBook()
+            let activeNotifications = service.notificationPlugin.notifications[id] ?? []
+            let summary = UnreadMessagingCalculator.summarizeDevice(
+                deviceId: id,
+                conversations: threads,
+                activeNotifications: activeNotifications,
+                contacts: contacts,
+                readStore: service.smsPlugin.readStateStore,
+                includeSMSNotificationFallback: includeFallback,
+                autoHydrationCapped: service.smsPlugin.isAutoHydrationCapped(for: id)
+            )
+            connectedSummaries[id] = summary
+
             // Assign only on change: this runs after every plugin update (a busy
             // SMS sync publishes hundreds of times) and each write re-renders.
             if let battery = service.batteryPlugin.deviceBatteries[id] {
@@ -303,9 +355,12 @@ public final class TetherAppModel {
             update(dev, \.sims, sims)
             update(dev, \.transfers, service.sharePlugin.transfers.filter { $0.deviceId == id })
             update(dev, \.smsThreads, threads)
-            update(dev, \.contacts, service.contactsPlugin.books[id] ?? ContactBook())
+            update(dev, \.localReadWatermarks, allWatermarks[id] ?? [:])
+            update(dev, \.unreadMessageCount, summary.totalCount)
+            update(dev, \.unreadAccuracy, summary.accuracy)
+            update(dev, \.contacts, contacts)
             update(dev, \.commands, service.runCommandPlugin.commands)
-            update(dev, \.notifications, service.notificationPlugin.notifications[id] ?? [])
+            update(dev, \.notifications, activeNotifications)
 
             let nowPlaying = service.mediaControlPlugin.nowPlaying[id]
             update(dev, \.nowPlayingTitle, nowPlaying?.title)
@@ -327,6 +382,9 @@ public final class TetherAppModel {
             }
             update(dev, \.canSetVolume, hasPlayer || !(sinks ?? []).isEmpty)
         }
+
+        DockBadgeController.shared.update(connectedSummaries: connectedSummaries)
+        CompanionMessagingServer.shared.scheduleSnapshotBroadcast()
     }
 
     private func update<Value: Equatable>(_ device: DeviceViewModel, _ keyPath: ReferenceWritableKeyPath<DeviceViewModel, Value>, _ value: Value) {
@@ -355,6 +413,7 @@ public final class TetherAppModel {
     }
 
     public func unpair(deviceId: String) {
+        DockBadgeController.shared.removeDevice(deviceId)
         TetherService.shared.unpair(deviceId: deviceId)
     }
 
@@ -375,6 +434,10 @@ public final class TetherAppModel {
         UNUserNotificationCenter.current().getNotificationSettings { [weak self] settings in
             DispatchQueue.main.async {
                 self?.notificationAuthStatus = settings.authorizationStatus
+                DockBadgeController.shared.isBadgeAuthorized = (
+                    settings.authorizationStatus != .denied &&
+                    settings.badgeSetting != .disabled
+                )
             }
         }
     }
@@ -383,6 +446,219 @@ public final class TetherAppModel {
         if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    // MARK: - Menu Bar Unread & Quick Reply
+
+    public func recentUnreadConversations(limit: Int = 4) -> [UnreadThreadPreview] {
+        var results: [UnreadThreadPreview] = []
+        for device in connectedDevices {
+            for thread in device.smsThreads {
+                let unread = device.unreadCount(for: thread)
+                if unread > 0 {
+                    results.append(UnreadThreadPreview(device: device, thread: thread, unreadCount: unread))
+                }
+            }
+        }
+        results.sort { $0.thread.lastDate > $1.thread.lastDate }
+        return Array(results.prefix(max(0, limit)))
+    }
+
+    private static func quickReplyKey(deviceId: String, threadId: Int64) -> String {
+        "\(deviceId):\(threadId)"
+    }
+
+    public func quickReplyDraft(deviceId: String, threadId: Int64) -> String {
+        quickReplyDrafts[Self.quickReplyKey(deviceId: deviceId, threadId: threadId)] ?? ""
+    }
+
+    public func setQuickReplyDraft(_ text: String, deviceId: String, threadId: Int64) {
+        let key = Self.quickReplyKey(deviceId: deviceId, threadId: threadId)
+        if text.isEmpty {
+            quickReplyDrafts.removeValue(forKey: key)
+        } else {
+            quickReplyDrafts[key] = text
+        }
+    }
+
+    @discardableResult
+    public func sendQuickReply(deviceId: String, threadId: Int64) -> Bool {
+        let key = Self.quickReplyKey(deviceId: deviceId, threadId: threadId)
+        let rawText = quickReplyDrafts[key] ?? ""
+        let text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty,
+              let device = connectedDevices.first(where: { $0.id == deviceId }),
+              let thread = device.smsThreads.first(where: { $0.threadId == threadId }),
+              !thread.addresses.isEmpty else {
+            return false
+        }
+        device.sendSMS(
+            to: thread.addresses,
+            message: text,
+            threadId: thread.threadId,
+            subId: device.defaultSIM(for: thread)
+        )
+        device.markThreadRead(thread.threadId)
+        quickReplyDrafts.removeValue(forKey: key)
+        return true
+    }
+
+    // MARK: - Navigation & Dock Menu
+
+    public func openMessages(deviceId: String? = nil, threadId: Int64? = nil) {
+        let targetId = resolvedTargetDeviceId(preferred: deviceId)
+        if let targetId { selectedDeviceId = targetId }
+        pendingRoute = MainWindowRoute(
+            deviceId: targetId,
+            section: .messages,
+            threadId: threadId,
+            startComposing: false
+        )
+    }
+
+    /// Routes "Open Messages" (from menu bar, Dock menu, or SMS notification click)
+    /// to `Tether Messages.app` when enabled and installed; returns `true` when the
+    /// companion handled the route, or `false` to fall back to Tether's main window.
+    @discardableResult
+    public func routeOpenMessages(
+        deviceId: String? = nil,
+        threadId: Int64? = nil,
+        launcher: CompanionAppLauncher? = nil
+    ) -> Bool {
+        let targetId = resolvedTargetDeviceId(preferred: deviceId)
+        let activeLauncher = launcher ?? .shared
+        if (!isMockMode || launcher != nil),
+           activeLauncher.openCompanionIfEnabled(command: .openMessages(deviceId: targetId, threadId: threadId)) {
+            return true
+        }
+        openMessages(deviceId: targetId, threadId: threadId)
+        return false
+    }
+
+    public func openNewMessage(deviceId: String? = nil) {
+        let targetId = resolvedTargetDeviceId(preferred: deviceId)
+        if let targetId { selectedDeviceId = targetId }
+        pendingRoute = MainWindowRoute(
+            deviceId: targetId,
+            section: .messages,
+            threadId: nil,
+            startComposing: true
+        )
+    }
+
+    @discardableResult
+    public func routeNewMessage(
+        deviceId: String? = nil,
+        launcher: CompanionAppLauncher? = nil
+    ) -> Bool {
+        let targetId = resolvedTargetDeviceId(preferred: deviceId)
+        let activeLauncher = launcher ?? .shared
+        if (!isMockMode || launcher != nil),
+           activeLauncher.openCompanionIfEnabled(command: .openNewMessage(deviceId: targetId)) {
+            return true
+        }
+        openNewMessage(deviceId: targetId)
+        return false
+    }
+
+    public func openDashboard(deviceId: String? = nil, section: DeviceSection = .overview) {
+        let targetId = resolvedTargetDeviceId(preferred: deviceId)
+        if let targetId { selectedDeviceId = targetId }
+        pendingRoute = MainWindowRoute(
+            deviceId: targetId,
+            section: section,
+            threadId: nil,
+            startComposing: false
+        )
+    }
+
+    public func applyNavigationIntent(_ intent: MessagingNavigationIntent) {
+        switch intent {
+        case .openMessages(let deviceId, let threadId):
+            openMessages(deviceId: deviceId, threadId: threadId)
+        case .composeNewMessage(let deviceId):
+            openNewMessage(deviceId: deviceId)
+        case .openDashboard(let deviceId, let section):
+            openDashboard(deviceId: deviceId, section: section)
+        }
+    }
+
+    public func routeForWindowOpen(
+        forReopen: Bool,
+        preferences: AppNavigationPreferences? = nil
+    ) -> MainWindowRoute {
+        let prefs = preferences ?? .shared
+        return MainWindowRoute(
+            deviceId: selectedDeviceId ?? primaryDevice?.id,
+            section: prefs.resolveSection(forReopen: forReopen)
+        )
+    }
+
+    private func resolvedTargetDeviceId(preferred: String?) -> String? {
+        if let preferred, allDevices.contains(where: { $0.id == preferred }) {
+            return preferred
+        }
+        return primaryDevice?.id ?? selectedDeviceId
+    }
+
+    public func buildDockMenu() -> NSMenu {
+        let menu = NSMenu()
+        let hasConnectedDevice = primaryDevice != nil
+
+        let messagesItem = NSMenuItem(title: "Open Messages", action: #selector(DockMenuHandler.openMessages), keyEquivalent: "")
+        messagesItem.target = dockMenuHandler
+        menu.addItem(messagesItem)
+
+        let newMessageItem = NSMenuItem(title: "New Message", action: #selector(DockMenuHandler.newMessage), keyEquivalent: "")
+        newMessageItem.target = dockMenuHandler
+        newMessageItem.isEnabled = hasConnectedDevice
+        menu.addItem(newMessageItem)
+
+        let dashboardItem = NSMenuItem(title: "Open Dashboard", action: #selector(DockMenuHandler.openDashboard), keyEquivalent: "")
+        dashboardItem.target = dockMenuHandler
+        menu.addItem(dashboardItem)
+
+        menu.addItem(.separator())
+
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(DockMenuHandler.openSettings), keyEquivalent: "")
+        settingsItem.target = dockMenuHandler
+        menu.addItem(settingsItem)
+
+        return menu
+    }
+
+    @ObservationIgnored private lazy var dockMenuHandler = DockMenuHandler(appModel: self)
+}
+
+@MainActor
+private final class DockMenuHandler: NSObject {
+    weak var appModel: TetherAppModel?
+
+    init(appModel: TetherAppModel) {
+        self.appModel = appModel
+    }
+
+    @objc func openMessages() {
+        guard let appModel else { return }
+        if !appModel.routeOpenMessages() {
+            AppLifecycleController.shared.requestOpenMainWindow(forReopen: false)
+        }
+    }
+
+    @objc func newMessage() {
+        guard let appModel else { return }
+        if !appModel.routeNewMessage() {
+            AppLifecycleController.shared.requestOpenMainWindow(forReopen: false)
+        }
+    }
+
+    @objc func openDashboard() {
+        appModel?.openDashboard(section: .overview)
+        AppLifecycleController.shared.requestOpenMainWindow(forReopen: false)
+    }
+
+    @objc func openSettings() {
+        AppLifecycleController.shared.requestOpenSettings()
     }
 }
 

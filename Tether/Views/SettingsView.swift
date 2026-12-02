@@ -244,6 +244,19 @@ private struct GeneralSettings: View {
             }
 
             Section {
+                Picker("Show Tether in", selection: $viewModel.presentationMode) {
+                    ForEach(AppPresentationMode.allCases) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+            } header: {
+                Text("Appearance")
+            } footer: {
+                Text(viewModel.presentationMode.detail)
+                    .foregroundStyle(.secondary)
+            }
+
+            Section {
                 Toggle("Open at Login", isOn: Binding(
                     get: { viewModel.launchAtLogin },
                     set: { viewModel.setLaunchAtLogin($0) }
@@ -268,6 +281,66 @@ private struct GeneralSettings: View {
                     Text("Lock this Mac when your phone leaves")
                     Text("Locks the screen when your phone has been disconnected for half a minute, such as when you walk away with it.")
                 }
+            }
+
+            Section {
+                Toggle(isOn: $viewModel.messagesFirstMode) {
+                    Text("Messages-first mode")
+                    Text("Open directly to Messages when launching or clicking Tether in the Dock while the main window is closed.")
+                }
+                Picker("Default landing page", selection: $viewModel.defaultLandingSection) {
+                    ForEach(DefaultLandingSection.allCases) { landing in
+                        Text(landing.title).tag(landing)
+                    }
+                }
+                .disabled(viewModel.messagesFirstMode)
+                Toggle(isOn: $viewModel.includeSMSNotificationsInBadge) {
+                    Text("Include unread Messages app notifications in badge")
+                    Text("Fallback estimate for RCS or messages not yet synced over SMS. Reading a thread clears Tether's badge locally on this Mac; Android does not allow KDE Connect to mark SMS read remotely.")
+                }
+                Toggle(isOn: $viewModel.showMenuBarUnreadIndicator) {
+                    Text("Show unread count in menu bar")
+                    Text("Displays a discreet unread count beside Tether's menu bar icon.")
+                }
+                Toggle(isOn: $viewModel.showMenuBarRecentUnread) {
+                    Text("Show recent unread conversations in menu bar")
+                    Text("Adds a compact unread list with inline quick reply to the menu bar popover.")
+                }
+                Toggle(isOn: $viewModel.hideMenuBarMessagePreviews) {
+                    Text("Hide message previews in menu bar")
+                    Text("Hides sender names and message text in the menu bar popover.")
+                }
+                .disabled(!viewModel.showMenuBarRecentUnread)
+            } header: {
+                Text("Messages")
+            }
+
+            Section {
+                Toggle(isOn: $viewModel.useCompanionMessagesApp) {
+                    Text("Use dedicated Tether Messages app")
+                    Text("Keep Tether in the menu bar while Tether Messages lives in the Dock with red unread badges and its own messaging window.")
+                }
+
+                HStack {
+                    Button("Open Tether Messages") {
+                        viewModel.openCompanionMessages()
+                    }
+                    .disabled(!viewModel.isCompanionAvailable)
+
+                    Button(viewModel.isCompanionAliasInstalled ? "Remove ~/Applications Shortcut" : "Add to ~/Applications") {
+                        viewModel.toggleCompanionAlias()
+                    }
+                    .disabled(!viewModel.isCompanionAvailable)
+
+                    Spacer()
+
+                    Button("Reveal") {
+                        viewModel.revealCompanionInFinder()
+                    }
+                    .disabled(!viewModel.isCompanionAvailable)
+                }
+            } header: {
+                Text("Dedicated Tether Messages App")
             }
 
             TailscaleSection(viewModel: viewModel)

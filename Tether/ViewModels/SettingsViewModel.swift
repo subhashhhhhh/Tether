@@ -25,6 +25,56 @@ public final class SettingsViewModel {
     public var notificationAuthStatus: UNAuthorizationStatus = .notDetermined
     public var isAccessibilityTrusted: Bool = false
     public var tailscaleStatus: TailscaleStatus = .notInstalled
+    public var presentationMode: AppPresentationMode = .menuBarOnly {
+        didSet {
+            guard !isMockMode, oldValue != presentationMode else { return }
+            AppLifecycleController.shared.presentationMode = presentationMode
+        }
+    }
+    public var includeSMSNotificationsInBadge: Bool = false {
+        didSet {
+            guard !isMockMode, oldValue != includeSMSNotificationsInBadge else { return }
+            DockBadgeController.shared.includeSMSNotificationsFallback = includeSMSNotificationsInBadge
+        }
+    }
+    public var defaultLandingSection: DefaultLandingSection = .overview {
+        didSet {
+            guard !isMockMode, oldValue != defaultLandingSection else { return }
+            AppNavigationPreferences.shared.defaultLandingSection = defaultLandingSection
+        }
+    }
+    public var messagesFirstMode: Bool = false {
+        didSet {
+            guard !isMockMode, oldValue != messagesFirstMode else { return }
+            AppNavigationPreferences.shared.messagesFirstMode = messagesFirstMode
+        }
+    }
+    public var showMenuBarUnreadIndicator: Bool = true {
+        didSet {
+            guard !isMockMode, oldValue != showMenuBarUnreadIndicator else { return }
+            MenuBarMessagingPreferences.shared.showMenuBarUnreadIndicator = showMenuBarUnreadIndicator
+        }
+    }
+    public var showMenuBarRecentUnread: Bool = false {
+        didSet {
+            guard !isMockMode, oldValue != showMenuBarRecentUnread else { return }
+            MenuBarMessagingPreferences.shared.showMenuBarRecentUnread = showMenuBarRecentUnread
+        }
+    }
+    public var hideMenuBarMessagePreviews: Bool = false {
+        didSet {
+            guard !isMockMode, oldValue != hideMenuBarMessagePreviews else { return }
+            MenuBarMessagingPreferences.shared.hideMenuBarMessagePreviews = hideMenuBarMessagePreviews
+        }
+    }
+    public var useCompanionMessagesApp: Bool = false {
+        didSet {
+            guard !isMockMode, oldValue != useCompanionMessagesApp else { return }
+            CompanionAppLauncher.shared.useCompanionMessagesApp = useCompanionMessagesApp
+        }
+    }
+    public var isCompanionAvailable: Bool = false
+    public var isCompanionAliasInstalled: Bool = false
     public var isTailscaleDiscoveryEnabled: Bool = TailscaleDiscovery.isEnabled {
         didSet {
             guard !isMockMode, oldValue != isTailscaleDiscoveryEnabled else { return }
@@ -39,6 +89,16 @@ public final class SettingsViewModel {
     public init(isMock: Bool = false) {
         self.isMockMode = isMock
         if !isMock {
+            self.presentationMode = AppLifecycleController.shared.presentationMode
+            self.includeSMSNotificationsInBadge = DockBadgeController.shared.includeSMSNotificationsFallback
+            self.defaultLandingSection = AppNavigationPreferences.shared.defaultLandingSection
+            self.messagesFirstMode = AppNavigationPreferences.shared.messagesFirstMode
+            self.showMenuBarUnreadIndicator = MenuBarMessagingPreferences.shared.showMenuBarUnreadIndicator
+            self.showMenuBarRecentUnread = MenuBarMessagingPreferences.shared.showMenuBarRecentUnread
+            self.hideMenuBarMessagePreviews = MenuBarMessagingPreferences.shared.hideMenuBarMessagePreviews
+            self.useCompanionMessagesApp = CompanionAppLauncher.shared.useCompanionMessagesApp
+            self.isCompanionAvailable = CompanionAppLauncher.shared.isCompanionAvailable
+            self.isCompanionAliasInstalled = CompanionAppLauncher.shared.isAliasInstalled
             refresh()
             TetherService.shared.$tailscaleStatus
                 .receive(on: DispatchQueue.main)
@@ -49,6 +109,16 @@ public final class SettingsViewModel {
 
     public func refresh() {
         guard !isMockMode else { return }
+        self.presentationMode = AppLifecycleController.shared.presentationMode
+        self.includeSMSNotificationsInBadge = DockBadgeController.shared.includeSMSNotificationsFallback
+        self.defaultLandingSection = AppNavigationPreferences.shared.defaultLandingSection
+        self.messagesFirstMode = AppNavigationPreferences.shared.messagesFirstMode
+        self.showMenuBarUnreadIndicator = MenuBarMessagingPreferences.shared.showMenuBarUnreadIndicator
+        self.showMenuBarRecentUnread = MenuBarMessagingPreferences.shared.showMenuBarRecentUnread
+        self.hideMenuBarMessagePreviews = MenuBarMessagingPreferences.shared.hideMenuBarMessagePreviews
+        self.useCompanionMessagesApp = CompanionAppLauncher.shared.useCompanionMessagesApp
+        self.isCompanionAvailable = CompanionAppLauncher.shared.isCompanionAvailable
+        self.isCompanionAliasInstalled = CompanionAppLauncher.shared.isAliasInstalled
         self.deviceName = DeviceIdentity.shared.deviceName
         self.deviceId = DeviceIdentity.shared.deviceId
         self.certificateFingerprint = DeviceIdentity.shared.certificateFingerprint
@@ -144,6 +214,26 @@ public final class SettingsViewModel {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    public func openCompanionMessages() {
+        guard !isMockMode else { return }
+        _ = CompanionAppLauncher.shared.openCompanion(command: nil)
+    }
+
+    public func toggleCompanionAlias() {
+        guard !isMockMode else { return }
+        if isCompanionAliasInstalled {
+            CompanionAppLauncher.shared.removeApplicationsAlias()
+        } else {
+            _ = CompanionAppLauncher.shared.installApplicationsAlias()
+        }
+        isCompanionAliasInstalled = CompanionAppLauncher.shared.isAliasInstalled
+    }
+
+    public func revealCompanionInFinder() {
+        guard !isMockMode else { return }
+        CompanionAppLauncher.shared.revealCompanionInFinder()
     }
 
     // MARK: - Mocks for Previews
