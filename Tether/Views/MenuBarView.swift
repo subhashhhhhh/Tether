@@ -70,14 +70,16 @@ public struct MenuBarView: View {
                         systemImage: "message",
                         badgeCount: appModel.totalUnreadMessageCount
                     ) {
-                        appModel.openMessages()
-                        openMainWindow()
+                        if !appModel.routeOpenMessages() {
+                            openMainWindow()
+                        }
                     }
                 }
                 if appModel.primaryDevice != nil {
                     MenuRow(title: "New Message", systemImage: "square.and.pencil") {
-                        appModel.openNewMessage()
-                        openMainWindow()
+                        if !appModel.routeNewMessage() {
+                            openMainWindow()
+                        }
                     }
                 }
                 MenuRow(title: "Open Tether", systemImage: "macwindow") { openMainWindow() }
@@ -369,8 +371,9 @@ public struct MenuBarView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 8) {
                 Button {
-                    appModel.openMessages(deviceId: preview.device.id, threadId: preview.thread.threadId)
-                    openMainWindow()
+                    if !appModel.routeOpenMessages(deviceId: preview.device.id, threadId: preview.thread.threadId) {
+                        openMainWindow()
+                    }
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 6) {

@@ -35,7 +35,16 @@ public final class DockBadgeController {
         }
     }
 
+    /// True while an authenticated Tether Messages.app companion renders the primary Dock badge.
+    public var isDelegatedToCompanion: Bool = false {
+        didSet {
+            guard oldValue != isDelegatedToCompanion else { return }
+            recomputeAndRender()
+        }
+    }
+
     @ObservationIgnored public var onPreferenceChange: (() -> Void)?
+    @ObservationIgnored public var onSummaryChange: (() -> Void)?
 
     @ObservationIgnored private var connectedSummaries: [String: DeviceUnreadSummary] = [:]
     @ObservationIgnored private var previouslyConnectedDeviceIds = Set<String>()
@@ -137,8 +146,11 @@ public final class DockBadgeController {
             combined[deviceId] = entry.summary
         }
         summary = UnreadMessagingSummary(perDevice: combined)
-        let label = (isBadgeAuthorized && summary.totalCount > 0) ? "\(summary.totalCount)" : nil
+        let label = (isBadgeAuthorized && !isDelegatedToCompanion && summary.totalCount > 0)
+            ? "\(summary.totalCount)"
+            : nil
         renderedBadgeLabel = label
         badgeWriter(label)
+        onSummaryChange?()
     }
 }

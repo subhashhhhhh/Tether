@@ -60,6 +60,7 @@ public final class TetherAppDelegate: NSObject, NSApplicationDelegate {
 
     public func applicationWillTerminate(_ notification: Notification) {
         guard !Self.isRunningTests else { return }
+        CompanionMessagingServer.shared.stop()
         TetherService.shared.stop()
     }
 }

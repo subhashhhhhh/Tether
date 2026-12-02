@@ -507,8 +507,9 @@ public final class NotificationPlugin: NSObject, ObservableObject, TetherPlugin,
                     } else {
                         matchedThreadId = nil
                     }
-                    TetherAppModel.shared.openMessages(deviceId: targetDeviceId, threadId: matchedThreadId)
-                    AppLifecycleController.shared.requestOpenMainWindow(forReopen: false)
+                    if !TetherAppModel.shared.routeOpenMessages(deviceId: targetDeviceId, threadId: matchedThreadId) {
+                        AppLifecycleController.shared.requestOpenMainWindow(forReopen: false)
+                    }
                     completionHandler()
                 }
                 return

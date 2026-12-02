@@ -315,6 +315,34 @@ private struct GeneralSettings: View {
                 Text("Messages")
             }
 
+            Section {
+                Toggle(isOn: $viewModel.useCompanionMessagesApp) {
+                    Text("Use dedicated Tether Messages app")
+                    Text("Keep Tether in the menu bar while Tether Messages lives in the Dock with red unread badges and its own messaging window.")
+                }
+
+                HStack {
+                    Button("Open Tether Messages") {
+                        viewModel.openCompanionMessages()
+                    }
+                    .disabled(!viewModel.isCompanionAvailable)
+
+                    Button(viewModel.isCompanionAliasInstalled ? "Remove ~/Applications Shortcut" : "Add to ~/Applications") {
+                        viewModel.toggleCompanionAlias()
+                    }
+                    .disabled(!viewModel.isCompanionAvailable)
+
+                    Spacer()
+
+                    Button("Reveal") {
+                        viewModel.revealCompanionInFinder()
+                    }
+                    .disabled(!viewModel.isCompanionAvailable)
+                }
+            } header: {
+                Text("Dedicated Tether Messages App")
+            }
+
             TailscaleSection(viewModel: viewModel)
 
             Section("Identity") {

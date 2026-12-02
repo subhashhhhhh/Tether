@@ -54,6 +54,8 @@ struct TetherApp: App {
         UpdateController.shared.start()
         // Serve the phone's storage to Finder
         PhoneFilesController.shared.start()
+        // Serve messaging state to the embedded Tether Messages companion
+        CompanionMessagingServer.shared.start()
     }
 
     /// Demo data opens the main window at `-TetherDemoSection <section>`

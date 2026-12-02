@@ -67,6 +67,14 @@ public final class SettingsViewModel {
             MenuBarMessagingPreferences.shared.hideMenuBarMessagePreviews = hideMenuBarMessagePreviews
         }
     }
+    public var useCompanionMessagesApp: Bool = false {
+        didSet {
+            guard !isMockMode, oldValue != useCompanionMessagesApp else { return }
+            CompanionAppLauncher.shared.useCompanionMessagesApp = useCompanionMessagesApp
+        }
+    }
+    public var isCompanionAvailable: Bool = false
+    public var isCompanionAliasInstalled: Bool = false
     public var isTailscaleDiscoveryEnabled: Bool = TailscaleDiscovery.isEnabled {
         didSet {
             guard !isMockMode, oldValue != isTailscaleDiscoveryEnabled else { return }
@@ -88,6 +96,9 @@ public final class SettingsViewModel {
             self.showMenuBarUnreadIndicator = MenuBarMessagingPreferences.shared.showMenuBarUnreadIndicator
             self.showMenuBarRecentUnread = MenuBarMessagingPreferences.shared.showMenuBarRecentUnread
             self.hideMenuBarMessagePreviews = MenuBarMessagingPreferences.shared.hideMenuBarMessagePreviews
+            self.useCompanionMessagesApp = CompanionAppLauncher.shared.useCompanionMessagesApp
+            self.isCompanionAvailable = CompanionAppLauncher.shared.isCompanionAvailable
+            self.isCompanionAliasInstalled = CompanionAppLauncher.shared.isAliasInstalled
             refresh()
             TetherService.shared.$tailscaleStatus
                 .receive(on: DispatchQueue.main)
@@ -105,6 +116,9 @@ public final class SettingsViewModel {
         self.showMenuBarUnreadIndicator = MenuBarMessagingPreferences.shared.showMenuBarUnreadIndicator
         self.showMenuBarRecentUnread = MenuBarMessagingPreferences.shared.showMenuBarRecentUnread
         self.hideMenuBarMessagePreviews = MenuBarMessagingPreferences.shared.hideMenuBarMessagePreviews
+        self.useCompanionMessagesApp = CompanionAppLauncher.shared.useCompanionMessagesApp
+        self.isCompanionAvailable = CompanionAppLauncher.shared.isCompanionAvailable
+        self.isCompanionAliasInstalled = CompanionAppLauncher.shared.isAliasInstalled
         self.deviceName = DeviceIdentity.shared.deviceName
         self.deviceId = DeviceIdentity.shared.deviceId
         self.certificateFingerprint = DeviceIdentity.shared.certificateFingerprint
@@ -200,6 +214,26 @@ public final class SettingsViewModel {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    public func openCompanionMessages() {
+        guard !isMockMode else { return }
+        _ = CompanionAppLauncher.shared.openCompanion(command: nil)
+    }
+
+    public func toggleCompanionAlias() {
+        guard !isMockMode else { return }
+        if isCompanionAliasInstalled {
+            CompanionAppLauncher.shared.removeApplicationsAlias()
+        } else {
+            _ = CompanionAppLauncher.shared.installApplicationsAlias()
+        }
+        isCompanionAliasInstalled = CompanionAppLauncher.shared.isAliasInstalled
+    }
+
+    public func revealCompanionInFinder() {
+        guard !isMockMode else { return }
+        CompanionAppLauncher.shared.revealCompanionInFinder()
     }
 
     // MARK: - Mocks for Previews

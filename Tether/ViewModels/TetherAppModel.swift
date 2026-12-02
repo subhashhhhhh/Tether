@@ -100,6 +100,10 @@ public final class TetherAppModel {
             DockBadgeController.shared.onPreferenceChange = { [weak self] in
                 self?.updateDevicePluginStates()
             }
+            DockBadgeController.shared.onSummaryChange = { [weak self] in
+                _ = self
+                CompanionMessagingServer.shared.scheduleSnapshotBroadcast()
+            }
             AppLifecycleController.shared.dockMenuBuilder = { [weak self] in
                 self?.buildDockMenu()
             }
@@ -380,6 +384,7 @@ public final class TetherAppModel {
         }
 
         DockBadgeController.shared.update(connectedSummaries: connectedSummaries)
+        CompanionMessagingServer.shared.scheduleSnapshotBroadcast()
     }
 
     private func update<Value: Equatable>(_ device: DeviceViewModel, _ keyPath: ReferenceWritableKeyPath<DeviceViewModel, Value>, _ value: Value) {
@@ -511,6 +516,25 @@ public final class TetherAppModel {
         )
     }
 
+    /// Routes "Open Messages" (from menu bar, Dock menu, or SMS notification click)
+    /// to `Tether Messages.app` when enabled and installed; returns `true` when the
+    /// companion handled the route, or `false` to fall back to Tether's main window.
+    @discardableResult
+    public func routeOpenMessages(
+        deviceId: String? = nil,
+        threadId: Int64? = nil,
+        launcher: CompanionAppLauncher? = nil
+    ) -> Bool {
+        let targetId = resolvedTargetDeviceId(preferred: deviceId)
+        let activeLauncher = launcher ?? .shared
+        if (!isMockMode || launcher != nil),
+           activeLauncher.openCompanionIfEnabled(command: .openMessages(deviceId: targetId, threadId: threadId)) {
+            return true
+        }
+        openMessages(deviceId: targetId, threadId: threadId)
+        return false
+    }
+
     public func openNewMessage(deviceId: String? = nil) {
         let targetId = resolvedTargetDeviceId(preferred: deviceId)
         if let targetId { selectedDeviceId = targetId }
@@ -520,6 +544,21 @@ public final class TetherAppModel {
             threadId: nil,
             startComposing: true
         )
+    }
+
+    @discardableResult
+    public func routeNewMessage(
+        deviceId: String? = nil,
+        launcher: CompanionAppLauncher? = nil
+    ) -> Bool {
+        let targetId = resolvedTargetDeviceId(preferred: deviceId)
+        let activeLauncher = launcher ?? .shared
+        if (!isMockMode || launcher != nil),
+           activeLauncher.openCompanionIfEnabled(command: .openNewMessage(deviceId: targetId)) {
+            return true
+        }
+        openNewMessage(deviceId: targetId)
+        return false
     }
 
     public func openDashboard(deviceId: String? = nil, section: DeviceSection = .overview) {
@@ -600,13 +639,17 @@ private final class DockMenuHandler: NSObject {
     }
 
     @objc func openMessages() {
-        appModel?.openMessages()
-        AppLifecycleController.shared.requestOpenMainWindow(forReopen: false)
+        guard let appModel else { return }
+        if !appModel.routeOpenMessages() {
+            AppLifecycleController.shared.requestOpenMainWindow(forReopen: false)
+        }
     }
 
     @objc func newMessage() {
-        appModel?.openNewMessage()
-        AppLifecycleController.shared.requestOpenMainWindow(forReopen: false)
+        guard let appModel else { return }
+        if !appModel.routeNewMessage() {
+            AppLifecycleController.shared.requestOpenMainWindow(forReopen: false)
+        }
     }
 
     @objc func openDashboard() {
