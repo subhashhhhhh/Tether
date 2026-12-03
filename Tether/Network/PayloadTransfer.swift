@@ -193,8 +193,8 @@ enum PayloadTLS {
 
     /// The payload socket must be held by the same device we are paired with.
     /// Without this, anyone who can reach the port could feed or receive the data.
+    /// No expected fingerprint means no match.
     static func verifyPeer(_ ctx: SSLContext, expected: String?, label: String) -> Bool {
-        guard let expected else { return true }
         let actual = SocketTLS.peerFingerprint(ctx)
         guard SocketTLS.fingerprintsMatch(actual, expected) else {
             TetherLog("[PayloadTLS] \(label) peer certificate \(actual ?? "none") does not match paired device")
@@ -263,7 +263,7 @@ public final class PayloadUploader: @unchecked Sendable {
     ///   to connect to and the transfer will time out.
     public func start(
         fileURL: URL,
-        expectedPeerFingerprint: String? = nil,
+        expectedPeerFingerprint: String?,
         onReady: @escaping (Offer) -> Void,
         onProgress: @escaping (Double) -> Void,
         onComplete: @escaping (Result<Void, Error>) -> Void

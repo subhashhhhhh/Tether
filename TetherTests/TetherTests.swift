@@ -110,6 +110,7 @@ struct TetherTests {
             let uploader = PayloadUploader()
             uploader.start(
                 fileURL: url,
+                expectedPeerFingerprint: DeviceIdentity.shared.certificateFingerprint,
                 onReady: { offer in continuation.resume(returning: offer.port) },
                 onProgress: { _ in },
                 onComplete: { _ in }
@@ -135,6 +136,7 @@ struct TetherTests {
         let received: Data = try await withCheckedThrowingContinuation { continuation in
             uploader.start(
                 fileURL: url,
+                expectedPeerFingerprint: DeviceIdentity.shared.certificateFingerprint,
                 onReady: { offer in
                     // Both ends use this Mac's identity on localhost, so pinning to
                     // our own fingerprint exercises the verification path.
@@ -177,6 +179,7 @@ struct TetherTests {
         let result: Result<URL, Error> = await withCheckedContinuation { continuation in
             uploader.start(
                 fileURL: url,
+                expectedPeerFingerprint: DeviceIdentity.shared.certificateFingerprint,
                 onReady: { offer in
                     PayloadDownloader.download(
                         host: "127.0.0.1",
