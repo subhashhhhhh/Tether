@@ -24,7 +24,9 @@ public final class TrustStore: ObservableObject, @unchecked Sendable {
 
     private func loadDevices() {
         let stored = Self.decode(key: userDefaultsKey) ?? Self.decode(key: "kdeconnect_paired_devices") ?? []
-        let kept = stored.filter { !Self.removedPreloadedDeviceIds.contains($0.deviceId) }
+        let kept = stored.filter {
+            !Self.removedPreloadedDeviceIds.contains($0.deviceId) && DeviceInfo.isValidDeviceId($0.deviceId)
+        }
 
         self.pairedDevices = Dictionary(kept.map { ($0.deviceId, $0) }, uniquingKeysWith: { _, latest in latest })
 

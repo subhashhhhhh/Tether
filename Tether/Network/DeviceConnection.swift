@@ -265,12 +265,14 @@ public final class DeviceConnection: @unchecked Sendable {
             }
         }
 
-        if let packet = try? NetworkPacket.unserialize(from: lineData) {
-            TetherLog("[DeviceConnection] Received incoming plaintext connection packet from \(packet.string(for: "deviceId") ?? "unknown")")
-            self.targetDeviceId = packet.string(for: "deviceId")
-        } else {
-            TetherLog("[DeviceConnection] Failed to parse incoming connection packet: \(String(data: lineData, encoding: .utf8) ?? "")")
+        guard let packet = try? NetworkPacket.unserialize(from: lineData),
+              let info = DeviceInfo.from(packet: packet) else {
+            TetherLog("[DeviceConnection] Dropping \(host): invalid identity line")
+            disconnect()
+            return
         }
+        TetherLog("[DeviceConnection] Received incoming plaintext connection packet from \(info.deviceId)")
+        self.targetDeviceId = info.deviceId
 
         // Incoming connection starts SSL in CLIENT mode (KDE Connect v8 protocol inversion)
         self.startTLS(isServer: false)
