@@ -33,14 +33,17 @@ nonisolated enum ReleaseFeed {
     /// people downloading by hand.
     static let installMarker = "<!-- tether:install -->"
 
-    /// `TETHER_UPDATE_FEED` points the updater at a test feed. Whatever it serves
-    /// still has to pass the signature check before it is installed.
+    /// In debug builds, `TETHER_UPDATE_FEED` points the updater at a test feed.
+    private static var testFeed: URL? {
+        #if DEBUG
+        return ProcessInfo.processInfo.environment["TETHER_UPDATE_FEED"].flatMap(URL.init(string:))
+        #else
+        return nil
+        #endif
+    }
+
     private static var latestURL: URL {
-        if let override = ProcessInfo.processInfo.environment["TETHER_UPDATE_FEED"],
-           let url = URL(string: override) {
-            return url
-        }
-        return URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
+        testFeed ?? URL(string: "https://api.github.com/repos/\(repository)/releases/latest")!
     }
 
     /// The file name part that matches the running build: the Intel build stays
@@ -71,7 +74,7 @@ nonisolated enum ReleaseFeed {
     /// The latest release, or nil when it has no zip for this Mac (such a
     /// release can only be installed by hand).
     static func latest() async throws -> AvailableRelease? {
-        if ProcessInfo.processInfo.environment["TETHER_UPDATE_FEED"] == nil {
+        if testFeed == nil {
             do {
                 let manifest = try JSONDecoder().decode(UpdateManifest.self, from: try await fetch(manifestURL))
                 return available(from: manifest)
