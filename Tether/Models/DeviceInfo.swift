@@ -15,18 +15,7 @@ public enum DeviceType: String, Codable, Sendable {
 
     public static func from(string: String) -> DeviceType {
         let lower = string.lowercased()
-        if lower == "phone" || lower == "smartphone" {
-            return .phone
-        } else if lower == "tablet" {
-            return .tablet
-        } else if lower == "laptop" {
-            return .laptop
-        } else if lower == "desktop" {
-            return .desktop
-        } else if lower == "tv" {
-            return .tv
-        }
-        return .unknown
+        return lower == "smartphone" ? .phone : DeviceType(rawValue: lower) ?? .unknown
     }
 
     public var systemImageName: String {

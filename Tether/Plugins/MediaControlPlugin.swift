@@ -73,8 +73,7 @@ public final class MediaControlPlugin: ObservableObject, TetherPlugin, @unchecke
     }
 
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
-        guard packet.type == "kdeconnect.mpris",
-              let deviceId = connection.peerDeviceInfo?.deviceId else { return }
+        guard let deviceId = connection.peerDeviceInfo?.deviceId else { return }
 
         let playerList = packet.stringArray(for: "playerList")
         if !playerList.isEmpty {
@@ -118,8 +117,7 @@ public final class MediaControlPlugin: ObservableObject, TetherPlugin, @unchecke
     }
 
     public func handlePayload(connection: DeviceConnection, packet: NetworkPacket, fileURL: URL) {
-        guard packet.type == "kdeconnect.mpris",
-              let deviceId = connection.peerDeviceInfo?.deviceId,
+        guard let deviceId = connection.peerDeviceInfo?.deviceId,
               packet.bool(for: "transferringAlbumArt"),
               // Art for a track that's already been replaced is stale.
               packet.string(for: "albumArtUrl") == albumArtURLs[deviceId],

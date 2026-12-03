@@ -59,7 +59,7 @@ nonisolated public final class SftpPlugin: TetherPlugin, @unchecked Sendable {
     }
 
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
-        guard packet.type == "kdeconnect.sftp", let id = connection.peerDeviceInfo?.deviceId else { return }
+        guard let id = connection.peerDeviceInfo?.deviceId else { return }
 
         let result: Result<Credentials, Error>
         if let message = packet.string(for: "errorMessage") {

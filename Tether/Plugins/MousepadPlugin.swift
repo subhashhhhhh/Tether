@@ -31,7 +31,6 @@ public final class MousepadPlugin: TetherPlugin, @unchecked Sendable {
     public func onDisconnected(connection: DeviceConnection) {}
 
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
-        guard packet.type == Self.requestType else { return }
 
         // Synthesize input event
         InputSynthesizer.shared.handlePacket(packet)

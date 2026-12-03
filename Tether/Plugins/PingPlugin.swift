@@ -15,7 +15,6 @@ public final class PingPlugin: TetherPlugin, @unchecked Sendable {
     public func onDisconnected(connection: DeviceConnection) {}
 
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
-        guard packet.type == "kdeconnect.ping" else { return }
 
         let message = packet.string(for: "message") ?? "Ping!"
         let deviceName = connection.peerDeviceInfo?.deviceName ?? "Device"

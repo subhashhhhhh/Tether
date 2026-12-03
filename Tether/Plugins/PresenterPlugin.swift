@@ -29,7 +29,6 @@ public final class PresenterPlugin: TetherPlugin, @unchecked Sendable {
     }
 
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
-        guard packet.type == Self.presenterType else { return }
 
         if packet.bool(for: "stop") == true {
             lock.withLock {
