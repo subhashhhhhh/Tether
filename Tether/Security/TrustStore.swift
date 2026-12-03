@@ -70,50 +70,35 @@ public final class TrustStore: ObservableObject, @unchecked Sendable {
     }
 
     public func add(device: PairedDevice) {
-        lock.withLock {
-            self.pairedDevices[device.deviceId] = device
-            self.saveDevices()
-        }
-        DispatchQueue.main.async {
-            self.objectWillChange.send()
-        }
+        mutate { $0[device.deviceId] = device }
     }
 
     /// Forgets a paired device. `reason` is logged so a lost pairing can always be traced.
     public func remove(deviceId: String, reason: String) {
-        lock.withLock {
-            let name = self.pairedDevices[deviceId]?.deviceName ?? "unknown"
-            TetherLog("[TrustStore] Removing \(name) (\(deviceId)): \(reason)")
-            self.pairedDevices.removeValue(forKey: deviceId)
-            self.saveDevices()
-        }
-        DispatchQueue.main.async {
-            self.objectWillChange.send()
+        mutate { devices in
+            TetherLog("[TrustStore] Removing \(devices[deviceId]?.deviceName ?? "unknown") (\(deviceId)): \(reason)")
+            devices[deviceId] = nil
         }
     }
 
     public func updateLastSeen(deviceId: String) {
-        lock.withLock {
-            guard var device = self.pairedDevices[deviceId] else { return }
-            device.lastSeenDate = Date()
-            self.pairedDevices[deviceId] = device
-            self.saveDevices()
-        }
-        DispatchQueue.main.async {
-            self.objectWillChange.send()
-        }
+        mutate { $0[deviceId]?.lastSeenDate = Date() }
     }
 
     public func updateSettings(deviceId: String, clipboard: Bool, notifications: Bool) {
+        mutate {
+            $0[deviceId]?.isClipboardSyncEnabled = clipboard
+            $0[deviceId]?.isNotificationSyncEnabled = notifications
+        }
+    }
+
+    /// Changes the paired devices under the lock, saves them, and tells
+    /// SwiftUI on the main thread (callers are often on a connection queue).
+    private func mutate(_ change: (inout [String: PairedDevice]) -> Void) {
         lock.withLock {
-            guard var device = self.pairedDevices[deviceId] else { return }
-            device.isClipboardSyncEnabled = clipboard
-            device.isNotificationSyncEnabled = notifications
-            self.pairedDevices[deviceId] = device
-            self.saveDevices()
+            change(&pairedDevices)
+            saveDevices()
         }
-        DispatchQueue.main.async {
-            self.objectWillChange.send()
-        }
+        DispatchQueue.main.async { self.objectWillChange.send() }
     }
 }
