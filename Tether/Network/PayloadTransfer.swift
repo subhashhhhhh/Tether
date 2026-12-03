@@ -281,7 +281,6 @@ public final class PayloadUploader: @unchecked Sendable {
         defer { try? handle.close() }
 
         var sent: Int64 = 0
-        var lastProgress = Date()
         while sent < size {
             if stateLock.withLock({ isFinished }) {
                 finish(with: .failure(PayloadError.cancelled), onComplete: onComplete)
@@ -304,12 +303,6 @@ public final class PayloadUploader: @unchecked Sendable {
             }
 
             sent += Int64(chunk.count)
-            let now = Date()
-            if now.timeIntervalSince(lastProgress) > PayloadPort.ioStallTimeout {
-                finish(with: .failure(PayloadError.connectionTimeout), onComplete: onComplete)
-                return
-            }
-            lastProgress = now
             onProgress(Double(sent) / Double(size))
         }
 

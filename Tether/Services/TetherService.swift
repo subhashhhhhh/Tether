@@ -49,18 +49,8 @@ public final class TetherService: ObservableObject, UDPDiscoveryDelegate, MDNSDi
     private var discoveredDeviceEndpoints: [String: (host: String, port: Int)] = [:]
     private var connectingDeviceIds = Set<String>()
     private var pendingConnections: [String: DeviceConnection] = [:]
-    private var plugins: [TetherPlugin] = []
-    nonisolated(unsafe) private let connectionLock = NSLock()
-    nonisolated(unsafe) private var activeDeviceIds = Set<String>()
-    /// Address of each connected device, so discovery doesn't re-announce to it.
-    nonisolated(unsafe) private var activeHosts: [String: String] = [:]
-    /// The live connection to each device, readable from any thread.
-    nonisolated(unsafe) private var activeConnections: [String: DeviceConnection] = [:]
-    /// Connections whose plugins have been started, so each starts exactly once.
-    private var activatedConnections = Set<ObjectIdentifier>()
-
-    private init() {
-        self.plugins = [
+    nonisolated private var plugins: [TetherPlugin] {
+        [
             pingPlugin,
             clipboardPlugin,
             notificationPlugin,
@@ -81,6 +71,17 @@ public final class TetherService: ObservableObject, UDPDiscoveryDelegate, MDNSDi
             runCommandPlugin,
             sftpPlugin
         ]
+    }
+    nonisolated(unsafe) private let connectionLock = NSLock()
+    nonisolated(unsafe) private var activeDeviceIds = Set<String>()
+    /// Address of each connected device, so discovery doesn't re-announce to it.
+    nonisolated(unsafe) private var activeHosts: [String: String] = [:]
+    /// The live connection to each device, readable from any thread.
+    nonisolated(unsafe) private var activeConnections: [String: DeviceConnection] = [:]
+    /// Connections whose plugins have been started, so each starts exactly once.
+    private var activatedConnections = Set<ObjectIdentifier>()
+
+    private init() {
         udpDiscovery.delegate = self
         mdnsDiscovery.delegate = self
         tcpListener.delegate = self
@@ -337,23 +338,21 @@ public final class TetherService: ObservableObject, UDPDiscoveryDelegate, MDNSDi
     }
 
     nonisolated public func deviceConnection(_ connection: DeviceConnection, didReceivePacket packet: NetworkPacket) {
+        let handlers = plugins.filter { $0.supportedPacketTypes.contains(packet.type) }
         Task { @MainActor in
-            for plugin in self.plugins {
-                if plugin.supportedPacketTypes.contains(packet.type) {
-                    plugin.handlePacket(connection: connection, packet: packet)
-                }
+            for plugin in handlers {
+                plugin.handlePacket(connection: connection, packet: packet)
             }
         }
 
         // A packet may announce a binary payload that follows on a separate TLS
         // connection. Fetch it in the background and deliver the bytes separately.
-        guard let size = packet.payloadSize, size > 0 else { return }
+        guard !handlers.isEmpty, let size = packet.payloadSize, size > 0 else { return }
         // Notification artwork is small. Reject oversized announcements before
         // opening a payload socket or consuming disk space; text still arrives.
         if packet.type == "kdeconnect.notification",
            size > NotificationImages.maximumPayloadSize { return }
-        guard let rawPort = packet.payloadTransferInfo?["port"]?.value,
-              let port = Self.payloadPort(from: rawPort) else {
+        guard let port = (packet.payloadTransferInfo?["port"]?.value as? NSNumber).flatMap({ UInt16(exactly: $0.intValue) }) else {
             TetherLog("[TetherService] \(packet.type) announced \(size) bytes but no usable payload port: \(String(describing: packet.payloadTransferInfo))")
             return
         }
@@ -364,45 +363,31 @@ public final class TetherService: ObservableObject, UDPDiscoveryDelegate, MDNSDi
             port: port,
             size: size,
             expectedPeerFingerprint: connection.peerCertificateFingerprint,
-            onProgress: { [weak self] fraction in
+            onProgress: { fraction in
                 Task { @MainActor in
-                    guard let self else { return }
-                    for plugin in self.plugins where plugin.supportedPacketTypes.contains(packet.type) {
+                    for plugin in handlers {
                         plugin.handlePayloadProgress(connection: connection, packet: packet, fraction: fraction)
                     }
                 }
             },
-            completion: { [weak self] result in
+            completion: { result in
                 Task { @MainActor in
-                    guard let self else { return }
-                    let interested = self.plugins.filter { $0.supportedPacketTypes.contains(packet.type) }
                     switch result {
                     case .success(let fileURL):
-                        for plugin in interested {
+                        for plugin in handlers {
                             plugin.handlePayload(connection: connection, packet: packet, fileURL: fileURL)
                         }
                         // Plugins have moved or copied what they want to keep.
                         try? FileManager.default.removeItem(at: fileURL)
                     case .failure(let error):
                         TetherLog("[TetherService] Payload transfer failed for \(packet.type): \(error.localizedDescription)")
-                        for plugin in interested {
+                        for plugin in handlers {
                             plugin.handlePayloadFailure(connection: connection, packet: packet, error: error)
                         }
                     }
                 }
             }
         )
-    }
-
-    /// Payload ports are integers on the wire, but tolerate a stringified value.
-    nonisolated private static func payloadPort(from value: Any) -> UInt16? {
-        switch value {
-        case let int as Int: return UInt16(exactly: int)
-        case let int64 as Int64: return UInt16(exactly: int64)
-        case let number as NSNumber: return UInt16(exactly: number.intValue)
-        case let string as String: return UInt16(string)
-        default: return nil
-        }
     }
 
     nonisolated public func deviceConnection(_ connection: DeviceConnection, didUpdatePairState state: PairState) {
