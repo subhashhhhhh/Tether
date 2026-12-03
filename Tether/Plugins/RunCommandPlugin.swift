@@ -110,9 +110,6 @@ public final class RunCommandPlugin: ObservableObject, TetherPlugin, @unchecked 
             self.commands.append(command)
             self.saveCommands()
         }
-        DispatchQueue.main.async {
-            self.objectWillChange.send()
-        }
         if let conn = connection {
             sendConfig(to: conn)
         }
@@ -122,9 +119,6 @@ public final class RunCommandPlugin: ObservableObject, TetherPlugin, @unchecked 
         lock.withLock {
             self.commands.removeAll(where: { $0.id == id })
             self.saveCommands()
-        }
-        DispatchQueue.main.async {
-            self.objectWillChange.send()
         }
         if let conn = connection {
             sendConfig(to: conn)
@@ -137,9 +131,6 @@ public final class RunCommandPlugin: ObservableObject, TetherPlugin, @unchecked 
                 self.commands[index] = command
                 self.saveCommands()
             }
-        }
-        DispatchQueue.main.async {
-            self.objectWillChange.send()
         }
         if let conn = connection {
             sendConfig(to: conn)
@@ -184,7 +175,7 @@ public final class RunCommandPlugin: ObservableObject, TetherPlugin, @unchecked 
             type: Self.runCommandType,
             body: [
                 "commandList": AnyCodable(jsonString),
-                "canAddCommand": AnyCodable(true)
+                "canAddCommand": AnyCodable(false)
             ]
         )
         connection.send(packet: packet)
@@ -207,17 +198,11 @@ public final class RunCommandPlugin: ObservableObject, TetherPlugin, @unchecked 
 
         TetherLog("[RunCommandPlugin] Starting command [\(currentId)]: \(command.name) ('\(command.command)')")
 
-        if let conn = connection {
-            let startPacket = NetworkPacket(
-                type: Self.outputType,
-                body: [
-                    "commandStarted": AnyCodable(true),
-                    "command": AnyCodable(command.command),
-                    "id": AnyCodable(Int(currentId))
-                ]
-            )
-            conn.send(packet: startPacket)
-        }
+        connection?.send(packet: NetworkPacket(type: Self.outputType, body: [
+            "commandStarted": AnyCodable(true),
+            "command": AnyCodable(command.command),
+            "id": AnyCodable(Int(currentId))
+        ]))
 
         DispatchQueue.main.async {
             self.appendLog(commandId: command.id, line: "▶ Running: \(command.command)")
@@ -242,59 +227,11 @@ public final class RunCommandPlugin: ObservableObject, TetherPlugin, @unchecked 
             self.activeProcesses[currentId] = process
         }
 
-        stdoutPipe.fileHandleForReading.readabilityHandler = { [weak self, weak connection] handle in
-            let data = handle.availableData
-            guard !data.isEmpty, let text = String(data: data, encoding: .utf8) else { return }
-            let lines = text.components(separatedBy: .newlines).filter { !$0.isEmpty }
-
-            DispatchQueue.main.async {
-                for line in lines {
-                    self?.appendLog(commandId: command.id, line: line)
-                }
-            }
-
-            if let conn = connection, !lines.isEmpty {
-                let outPacket = NetworkPacket(
-                    type: Self.outputType,
-                    body: [
-                        "commandOutput": AnyCodable(true),
-                        "stdout": AnyCodable(lines),
-                        "stderr": AnyCodable([] as [String]),
-                        "id": AnyCodable(Int(currentId))
-                    ]
-                )
-                conn.send(packet: outPacket)
-            }
-        }
-
-        stderrPipe.fileHandleForReading.readabilityHandler = { [weak self, weak connection] handle in
-            let data = handle.availableData
-            guard !data.isEmpty, let text = String(data: data, encoding: .utf8) else { return }
-            let lines = text.components(separatedBy: .newlines).filter { !$0.isEmpty }
-
-            DispatchQueue.main.async {
-                for line in lines {
-                    self?.appendLog(commandId: command.id, line: "stderr: \(line)")
-                }
-            }
-
-            if let conn = connection, !lines.isEmpty {
-                let outPacket = NetworkPacket(
-                    type: Self.outputType,
-                    body: [
-                        "commandOutput": AnyCodable(true),
-                        "stdout": AnyCodable([] as [String]),
-                        "stderr": AnyCodable(lines),
-                        "id": AnyCodable(Int(currentId))
-                    ]
-                )
-                conn.send(packet: outPacket)
-            }
-        }
+        stream(stdoutPipe, as: "stdout", commandId: command.id, runId: currentId, to: connection)
+        stream(stderrPipe, as: "stderr", commandId: command.id, runId: currentId, to: connection)
 
         process.terminationHandler = { [weak self, weak connection] proc in
             let exitCode = proc.terminationStatus
-            let success = (exitCode == 0)
 
             stdoutPipe.fileHandleForReading.readabilityHandler = nil
             stderrPipe.fileHandleForReading.readabilityHandler = nil
@@ -307,18 +244,7 @@ public final class RunCommandPlugin: ObservableObject, TetherPlugin, @unchecked 
                 self?.appendLog(commandId: command.id, line: "■ Finished with exit code \(exitCode)")
             }
 
-            if let conn = connection {
-                let finishPacket = NetworkPacket(
-                    type: Self.outputType,
-                    body: [
-                        "commandFinished": AnyCodable(true),
-                        "success": AnyCodable(success),
-                        "exitCode": AnyCodable(Int(exitCode)),
-                        "id": AnyCodable(Int(currentId))
-                    ]
-                )
-                conn.send(packet: finishPacket)
-            }
+            connection?.send(packet: Self.finishedPacket(runId: currentId, exitCode: exitCode))
             TetherLog("[RunCommandPlugin] Command [\(currentId)] finished with exit code \(exitCode)")
         }
 
@@ -329,19 +255,39 @@ public final class RunCommandPlugin: ObservableObject, TetherPlugin, @unchecked 
             lock.withLock {
                 _ = self.activeProcesses.removeValue(forKey: currentId)
             }
-            if let conn = connection {
-                let finishPacket = NetworkPacket(
-                    type: Self.outputType,
-                    body: [
-                        "commandFinished": AnyCodable(true),
-                        "success": AnyCodable(false),
-                        "exitCode": AnyCodable(-1),
-                        "id": AnyCodable(Int(currentId))
-                    ]
-                )
-                conn.send(packet: finishPacket)
-            }
+            connection?.send(packet: Self.finishedPacket(runId: currentId, exitCode: -1))
         }
+    }
+
+    /// Sends each line the command prints to the log and, if it was started
+    /// from the phone, to the phone.
+    private func stream(_ pipe: Pipe, as channel: String, commandId: String, runId: UInt32, to connection: DeviceConnection?) {
+        pipe.fileHandleForReading.readabilityHandler = { [weak self, weak connection] handle in
+            let lines = String(decoding: handle.availableData, as: UTF8.self)
+                .components(separatedBy: .newlines).filter { !$0.isEmpty }
+            guard !lines.isEmpty else { return }
+
+            DispatchQueue.main.async {
+                for line in lines {
+                    self?.appendLog(commandId: commandId, line: channel == "stderr" ? "stderr: \(line)" : line)
+                }
+            }
+            connection?.send(packet: NetworkPacket(type: Self.outputType, body: [
+                "commandOutput": AnyCodable(true),
+                "stdout": AnyCodable(channel == "stdout" ? lines : []),
+                "stderr": AnyCodable(channel == "stderr" ? lines : []),
+                "id": AnyCodable(Int(runId))
+            ]))
+        }
+    }
+
+    private static func finishedPacket(runId: UInt32, exitCode: Int32) -> NetworkPacket {
+        NetworkPacket(type: outputType, body: [
+            "commandFinished": AnyCodable(true),
+            "success": AnyCodable(exitCode == 0),
+            "exitCode": AnyCodable(Int(exitCode)),
+            "id": AnyCodable(Int(runId))
+        ])
     }
 
     public func stopAllProcesses() {
