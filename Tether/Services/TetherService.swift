@@ -253,6 +253,13 @@ public final class TetherService: ObservableObject, UDPDiscoveryDelegate, MDNSDi
     nonisolated public func deviceConnectionDidConnect(_ connection: DeviceConnection) {
         Task { @MainActor in
             guard let id = connection.peerDeviceInfo?.deviceId else { return }
+            if let current = self.connectedDevices[id], current !== connection, !current.isDisconnected,
+               current.pairState == .paired, connection.pairState != .paired {
+                TetherLog("[TetherService] Refusing unverified connection from \(connection.host) claiming \(id)")
+                self.pendingConnections.removeValue(forKey: "in_\(connection.host):\(connection.port)")
+                connection.disconnect()
+                return
+            }
             self.connectingDeviceIds.remove(id)
             self.pendingConnections.removeValue(forKey: "out_\(id)")
             self.pendingConnections.removeValue(forKey: "in_\(connection.host):\(connection.port)")
@@ -277,7 +284,6 @@ public final class TetherService: ObservableObject, UDPDiscoveryDelegate, MDNSDi
             }
 
             self.connectedDevices[id] = connection
-            AwayLock.shared.phoneConnected(id)
 
             // Only a verified, paired device gets its plugins started.
             self.activatePlugins(for: connection)
@@ -431,6 +437,7 @@ public final class TetherService: ObservableObject, UDPDiscoveryDelegate, MDNSDi
               let id = connection.peerDeviceInfo?.deviceId,
               connectedDevices[id] === connection,
               activatedConnections.insert(ObjectIdentifier(connection)).inserted else { return }
+        AwayLock.shared.phoneConnected(id)
         for plugin in plugins {
             plugin.onConnected(connection: connection)
         }

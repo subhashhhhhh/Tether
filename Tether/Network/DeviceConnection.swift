@@ -109,6 +109,7 @@ public final class DeviceConnection: @unchecked Sendable {
     private static let maxPacketBytes = 32 * 1024 * 1024
     private static let handshakeTimeout: TimeInterval = 10
     private static let writeTimeout: TimeInterval = 15
+    private static let preTrustPacketTypes: Set<String> = ["kdeconnect.identity", "kdeconnect.pair"]
 
     public let host: String
     public let port: Int
@@ -659,6 +660,10 @@ public final class DeviceConnection: @unchecked Sendable {
         guard let data = try? packet.serialize() else { return }
         connectionQueue.async { [weak self] in
             guard let self, let ctx = self.sslContext, !self.isClosed else { return }
+            guard self.pairState == .paired || Self.preTrustPacketTypes.contains(packet.type) else {
+                TetherLog("[DeviceConnection] Not sending \(packet.type) to unverified peer \(self.host)")
+                return
+            }
 
             let status = SocketTLS.writeAll(ctx, fd: self.socketFD, data, deadline: Date().addingTimeInterval(Self.writeTimeout))
             if status != noErr {

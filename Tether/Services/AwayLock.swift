@@ -45,7 +45,7 @@ final class AwayLock {
             try? await Task.sleep(for: .seconds(Self.grace))
             guard !Task.isCancelled else { return }
             pending[deviceId] = nil
-            guard isEnabled, TetherService.shared.connection(for: deviceId) == nil else { return }
+            guard isEnabled, TetherService.shared.connection(for: deviceId)?.pairState != .paired else { return }
             // The Mac changed networks around then: every phone dropped, none left.
             guard networkChangedAt < disconnectedAt.addingTimeInterval(-5) else {
                 TetherLog("[AwayLock] \(name) disconnected while this Mac changed networks; not locking")
