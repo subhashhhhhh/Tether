@@ -74,99 +74,6 @@ public enum PayloadError: Error, LocalizedError {
     }
 }
 
-// MARK: - Non-blocking socket IO callbacks
-
-/// Non-blocking read, mirroring the contract used by `DeviceConnection`.
-///
-/// Payload sockets are put in non-blocking mode so a single `SSLHandshake` or
-/// `SSLRead` call can never block past its parent deadline — SecureTransport is
-/// expected to be re-driven by a polling loop that owns the timeout instead.
-///
-/// `errSSLWouldBlock` always means "call me again"; it must never be reported for
-/// a transient condition, or the TLS state machine is poisoned.
-private func payloadSSLRead(
-    connection: SSLConnectionRef,
-    data: UnsafeMutableRawPointer,
-    dataLength: UnsafeMutablePointer<Int>
-) -> OSStatus {
-    let fd = Int32(bitPattern: UInt32(UInt(bitPattern: connection)))
-    let requested = dataLength.pointee
-    var totalRead = 0
-    var ptr = data
-
-    while totalRead < requested {
-        let n = Darwin.read(fd, ptr, requested - totalRead)
-        if n > 0 {
-            totalRead += n
-            ptr = ptr.advanced(by: n)
-            continue
-        }
-        if n == 0 {
-            dataLength.pointee = totalRead
-            return totalRead > 0 ? OSStatus(errSSLWouldBlock) : OSStatus(errSSLClosedGraceful)
-        }
-
-        let err = errno
-        if err == EINTR { continue }
-        if err == EAGAIN || err == EWOULDBLOCK {
-            // Partial record already read: hand it back so the caller can re-drive.
-            dataLength.pointee = totalRead
-            return OSStatus(errSSLWouldBlock)
-        }
-        if err == ECONNRESET || err == EPIPE || err == ENOTCONN || err == ESHUTDOWN {
-            dataLength.pointee = totalRead
-            return totalRead > 0 ? OSStatus(errSSLWouldBlock) : OSStatus(errSSLClosedGraceful)
-        }
-
-        dataLength.pointee = totalRead
-        return OSStatus(errSSLClosedAbort)
-    }
-
-    dataLength.pointee = totalRead
-    return noErr
-}
-
-private func payloadSSLWrite(
-    connection: SSLConnectionRef,
-    data: UnsafeRawPointer,
-    dataLength: UnsafeMutablePointer<Int>
-) -> OSStatus {
-    let fd = Int32(bitPattern: UInt32(UInt(bitPattern: connection)))
-    let requested = dataLength.pointee
-    var totalWritten = 0
-    var ptr = data
-
-    while totalWritten < requested {
-        let n = Darwin.write(fd, ptr, requested - totalWritten)
-        if n > 0 {
-            totalWritten += n
-            ptr = ptr.advanced(by: n)
-            continue
-        }
-        if n == 0 {
-            dataLength.pointee = totalWritten
-            return OSStatus(errSSLClosedGraceful)
-        }
-
-        let err = errno
-        if err == EINTR { continue }
-        if err == EAGAIN || err == EWOULDBLOCK {
-            dataLength.pointee = totalWritten
-            return OSStatus(errSSLWouldBlock)
-        }
-        if err == EPIPE || err == ECONNRESET || err == ESHUTDOWN {
-            dataLength.pointee = totalWritten
-            return OSStatus(errSSLClosedGraceful)
-        }
-
-        dataLength.pointee = totalWritten
-        return OSStatus(errSSLClosedAbort)
-    }
-
-    dataLength.pointee = totalWritten
-    return noErr
-}
-
 // MARK: - Shared TLS helpers
 
 enum PayloadTLS {
@@ -180,50 +87,16 @@ enum PayloadTLS {
         setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &on, socklen_t(MemoryLayout<Int32>.size))
     }
 
-    /// Drives the TLS handshake until it completes or the deadline passes.
-    ///
-    /// The first `SSLHandshake` on a cold process can spend several seconds
-    /// resolving the signing identity in the keychain before reporting
-    /// `errSSLClientCertRequested`, so the deadline here must be generous.
-    static func handshake(_ ctx: SSLContext, fd: Int32, deadline: Date, label: String) -> OSStatus {
-        let status = SocketTLS.handshake(ctx, fd: fd, deadline: deadline)
-        TetherLog("[PayloadTLS] \(label) handshake finished with status \(status)")
-        return status
-    }
-
     /// The payload socket must be held by the same device we are paired with.
     /// Without this, anyone who can reach the port could feed or receive the data.
+    /// No expected fingerprint means no match.
     static func verifyPeer(_ ctx: SSLContext, expected: String?, label: String) -> Bool {
-        guard let expected else { return true }
         let actual = SocketTLS.peerFingerprint(ctx)
         guard SocketTLS.fingerprintsMatch(actual, expected) else {
             TetherLog("[PayloadTLS] \(label) peer certificate \(actual ?? "none") does not match paired device")
             return false
         }
         return true
-    }
-
-    static func makeContext(isServer: Bool, fd: Int32) -> SSLContext? {
-        guard let ctx = SSLCreateContext(
-            kCFAllocatorDefault,
-            isServer ? .serverSide : .clientSide,
-            .streamType
-        ) else { return nil }
-
-        SSLSetIOFuncs(ctx, payloadSSLRead, payloadSSLWrite)
-        SSLSetConnection(ctx, SSLConnectionRef(bitPattern: UInt(UInt32(bitPattern: fd))))
-        SSLSetCertificate(ctx, [DeviceIdentity.shared.secIdentity] as CFArray)
-
-        if isServer {
-            SSLSetClientSideAuthenticate(ctx, .alwaysAuthenticate)
-            SSLSetSessionOption(ctx, .breakOnClientAuth, true)
-        } else {
-            // The peer uses a self-signed certificate that we pin by fingerprint
-            // during pairing, so surface the auth event rather than rejecting.
-            SSLSetSessionOption(ctx, .breakOnServerAuth, true)
-            SSLSetSessionOption(ctx, .breakOnCertRequested, true)
-        }
-        return ctx
     }
 }
 
@@ -263,7 +136,7 @@ public final class PayloadUploader: @unchecked Sendable {
     ///   to connect to and the transfer will time out.
     public func start(
         fileURL: URL,
-        expectedPeerFingerprint: String? = nil,
+        expectedPeerFingerprint: String?,
         onReady: @escaping (Offer) -> Void,
         onProgress: @escaping (Double) -> Void,
         onComplete: @escaping (Result<Void, Error>) -> Void
@@ -385,18 +258,13 @@ public final class PayloadUploader: @unchecked Sendable {
 
         PayloadTLS.configureSocket(clientFD)
 
-        guard let ctx = PayloadTLS.makeContext(isServer: true, fd: clientFD) else {
+        guard let ctx = SocketTLS.makeContext(isServer: true, fd: clientFD) else {
             finish(with: .failure(PayloadError.tlsHandshakeFailed(errSSLInternal)), onComplete: onComplete)
             return
         }
         stateLock.withLock { self.sslContext = ctx }
 
-        let status = PayloadTLS.handshake(
-            ctx,
-            fd: clientFD,
-            deadline: Date().addingTimeInterval(PayloadPort.handshakeTimeout),
-            label: "server"
-        )
+        let status = SocketTLS.handshake(ctx, fd: clientFD, deadline: Date().addingTimeInterval(PayloadPort.handshakeTimeout))
         guard status == noErr else {
             finish(with: .failure(PayloadError.tlsHandshakeFailed(status)), onComplete: onComplete)
             return
@@ -413,7 +281,6 @@ public final class PayloadUploader: @unchecked Sendable {
         defer { try? handle.close() }
 
         var sent: Int64 = 0
-        var lastProgress = Date()
         while sent < size {
             if stateLock.withLock({ isFinished }) {
                 finish(with: .failure(PayloadError.cancelled), onComplete: onComplete)
@@ -436,12 +303,6 @@ public final class PayloadUploader: @unchecked Sendable {
             }
 
             sent += Int64(chunk.count)
-            let now = Date()
-            if now.timeIntervalSince(lastProgress) > PayloadPort.ioStallTimeout {
-                finish(with: .failure(PayloadError.connectionTimeout), onComplete: onComplete)
-                return
-            }
-            lastProgress = now
             onProgress(Double(sent) / Double(size))
         }
 
@@ -586,17 +447,12 @@ public enum PayloadDownloader {
 
         TetherLog("[PayloadDownloader] TCP connected to \(host):\(port), starting TLS client handshake")
 
-        guard let ctx = PayloadTLS.makeContext(isServer: false, fd: fd) else {
+        guard let ctx = SocketTLS.makeContext(isServer: false, fd: fd) else {
             return .failure(PayloadError.tlsHandshakeFailed(errSSLInternal))
         }
         defer { SSLClose(ctx) }
 
-        let status = PayloadTLS.handshake(
-            ctx,
-            fd: fd,
-            deadline: Date().addingTimeInterval(PayloadPort.handshakeTimeout),
-            label: "client"
-        )
+        let status = SocketTLS.handshake(ctx, fd: fd, deadline: Date().addingTimeInterval(PayloadPort.handshakeTimeout))
         guard status == noErr else {
             TetherLog("[PayloadDownloader] TLS handshake failed with status \(status)")
             return .failure(PayloadError.tlsHandshakeFailed(status))

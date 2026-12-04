@@ -219,16 +219,12 @@ final class PhoneFilesController {
                 await syncMounts()
             }
         }
-        for deviceId in Array(mounts.keys) where !wanted.contains(deviceId) || mounts[deviceId]?.name != Self.mountName(paired[deviceId]) {
+        for deviceId in Array(mounts.keys) where !wanted.contains(deviceId) || mounts[deviceId]?.name != PhoneMount.mountName(paired[deviceId]) {
             await unmount(deviceId)
         }
         for deviceId in wanted where mounts[deviceId] == nil {
             await mount(deviceId)
         }
-    }
-
-    private static func mountName(_ name: String?) -> String {
-        (name ?? "Phone").replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: .whitespaces)
     }
 
     private func router(for deviceId: String) -> PhoneFilesRouter {

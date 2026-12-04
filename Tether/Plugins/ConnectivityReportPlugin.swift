@@ -48,8 +48,7 @@ public final class ConnectivityReportPlugin: ObservableObject, TetherPlugin, @un
     }
 
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
-        guard packet.type == "kdeconnect.connectivity_report",
-              let deviceId = connection.peerDeviceInfo?.deviceId,
+        guard let deviceId = connection.peerDeviceInfo?.deviceId,
               let strengths = packet.object(for: "signalStrengths") else { return }
 
         var parsed: [Int64: SignalStrength] = [:]

@@ -54,8 +54,7 @@ public final class BatteryPlugin: ObservableObject, TetherPlugin, @unchecked Sen
     }
 
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
-        guard packet.type == "kdeconnect.battery",
-              let deviceId = connection.peerDeviceInfo?.deviceId else {
+        guard let deviceId = connection.peerDeviceInfo?.deviceId else {
             return
         }
 

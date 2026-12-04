@@ -15,18 +15,7 @@ public enum DeviceType: String, Codable, Sendable {
 
     public static func from(string: String) -> DeviceType {
         let lower = string.lowercased()
-        if lower == "phone" || lower == "smartphone" {
-            return .phone
-        } else if lower == "tablet" {
-            return .tablet
-        } else if lower == "laptop" {
-            return .laptop
-        } else if lower == "desktop" {
-            return .desktop
-        } else if lower == "tv" {
-            return .tv
-        }
-        return .unknown
+        return lower == "smartphone" ? .phone : DeviceType(rawValue: lower) ?? .unknown
     }
 
     public var systemImageName: String {
@@ -195,9 +184,16 @@ public struct DeviceInfo: Codable, Sendable, Identifiable {
     }
 
     // Parse from packet
+    /// Upstream's rule (kdeconnect-kde `DeviceInfo::isValidDeviceId`). The ID
+    /// names files and folders, so nothing else may get through.
+    public static func isValidDeviceId(_ id: String) -> Bool {
+        id.range(of: #"^[A-Za-z0-9_-]{32,38}$"#, options: .regularExpression) != nil
+    }
+
     public static func from(packet: NetworkPacket) -> DeviceInfo? {
         guard packet.type == "kdeconnect.identity",
-              let deviceId = packet.string(for: "deviceId") else {
+              let deviceId = packet.string(for: "deviceId"),
+              isValidDeviceId(deviceId) else {
             return nil
         }
 

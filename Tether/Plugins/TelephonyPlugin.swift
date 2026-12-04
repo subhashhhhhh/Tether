@@ -25,8 +25,7 @@ public final class TelephonyPlugin: TetherPlugin, @unchecked Sendable {
     public func onDisconnected(connection: DeviceConnection) {}
 
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
-        guard packet.type == "kdeconnect.telephony",
-              let deviceId = connection.peerDeviceInfo?.deviceId else { return }
+        guard let deviceId = connection.peerDeviceInfo?.deviceId else { return }
 
         let event = packet.string(for: "event") ?? ""
         let identifier = "tether-telephony-\(deviceId)-\(event)"

@@ -41,8 +41,12 @@ public final class SharePlugin: ObservableObject, TetherPlugin, @unchecked Senda
         }
 
         // 2. URL payload (no binary transfer)
-        if let urlString = packet.string(for: "url"), let url = URL(string: urlString) {
-            handleReceivedURL(url, from: deviceName)
+        if let urlString = packet.string(for: "url") {
+            if let url = URL(string: urlString), ["http", "https"].contains(url.scheme?.lowercased()) {
+                handleReceivedURL(url, from: deviceName)
+            } else {
+                TetherLog("[SharePlugin] Ignoring a non-web link from \(deviceName)")
+            }
             return
         }
 
@@ -309,7 +313,7 @@ public final class SharePlugin: ObservableObject, TetherPlugin, @unchecked Senda
     private func handleReceivedText(_ text: String, from deviceName: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-        TetherLog("[SharePlugin] Received shared text from \(deviceName): \(text.prefix(50))...")
+        TetherLog("[SharePlugin] Received shared text from \(deviceName)")
 
         let content = UNMutableNotificationContent()
         content.title = "Text Received from \(deviceName)"

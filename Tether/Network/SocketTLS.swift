@@ -43,6 +43,27 @@ enum SocketTLS {
         }
     }
 
+    /// A SecureTransport context on a non-blocking socket, presenting this
+    /// Mac's identity and asking for the peer's. The peer is pinned by
+    /// fingerprint after the handshake (see `handshake`).
+    static func makeContext(isServer: Bool, fd: Int32) -> SSLContext? {
+        guard let ctx = SSLCreateContext(kCFAllocatorDefault, isServer ? .serverSide : .clientSide, .streamType) else {
+            return nil
+        }
+        SSLSetIOFuncs(ctx, socketRead, socketWrite)
+        SSLSetConnection(ctx, SSLConnectionRef(bitPattern: UInt(UInt32(bitPattern: fd))))
+        SSLSetProtocolVersionMin(ctx, .tlsProtocol12)
+        SSLSetCertificate(ctx, [DeviceIdentity.shared.secIdentity] as CFArray)
+        if isServer {
+            SSLSetClientSideAuthenticate(ctx, .alwaysAuthenticate)
+            SSLSetSessionOption(ctx, .breakOnClientAuth, true)
+        } else {
+            SSLSetSessionOption(ctx, .breakOnServerAuth, true)
+            SSLSetSessionOption(ctx, .breakOnCertRequested, true)
+        }
+        return ctx
+    }
+
     /// Drives `SSLHandshake` to completion, sleeping in poll() between steps.
     ///
     /// Peer authentication is deliberately left to the caller: KDE Connect peers
@@ -159,6 +180,47 @@ enum SocketTLS {
         guard let lhs, let rhs, !lhs.isEmpty, !rhs.isEmpty else { return false }
         return lhs.caseInsensitiveCompare(rhs) == .orderedSame
     }
+}
+
+// MARK: - SecureTransport I/O on a non-blocking socket
+
+// `errSSLWouldBlock` means "call again"; any bytes already moved are reported
+// in `dataLength`. Once a record has started arriving, wait up to 10 ms for
+// the rest rather than bouncing back through the read source.
+
+nonisolated private func socketRead(connection: SSLConnectionRef, data: UnsafeMutableRawPointer, dataLength: UnsafeMutablePointer<Int>) -> OSStatus {
+    socketIO(connection, dataLength, POLLIN) { fd, offset, count in Darwin.read(fd, data + offset, count) }
+}
+
+nonisolated private func socketWrite(connection: SSLConnectionRef, data: UnsafeRawPointer, dataLength: UnsafeMutablePointer<Int>) -> OSStatus {
+    socketIO(connection, dataLength, POLLOUT) { fd, offset, count in Darwin.write(fd, data + offset, count) }
+}
+
+nonisolated private func socketIO(_ connection: SSLConnectionRef, _ dataLength: UnsafeMutablePointer<Int>, _ event: Int32,
+                      _ transfer: (Int32, Int, Int) -> Int) -> OSStatus {
+    let fd = Int32(bitPattern: UInt32(UInt(bitPattern: connection)))
+    let requested = dataLength.pointee
+    var done = 0
+    defer { dataLength.pointee = done }
+
+    while done < requested {
+        let n = transfer(fd, done, requested - done)
+        if n > 0 { done += n; continue }
+        if n == 0 { return done > 0 ? errSSLWouldBlock : errSSLClosedGraceful }
+        switch errno {
+        case EINTR:
+            continue
+        case EAGAIN:
+            var pfd = pollfd(fd: fd, events: Int16(event), revents: 0)
+            if done > 0, Darwin.poll(&pfd, 1, 10) > 0 { continue }
+            return errSSLWouldBlock
+        case ECONNRESET, EPIPE, ENOTCONN, ESHUTDOWN:
+            return done > 0 ? errSSLWouldBlock : errSSLClosedGraceful
+        default:
+            return errSSLClosedAbort
+        }
+    }
+    return noErr
 }
 
 // MARK: - Untrusted file names

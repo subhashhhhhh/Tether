@@ -8,92 +8,6 @@ import Security
 import Darwin
 import CryptoKit
 
-private func kdeSSLRead(connection: SSLConnectionRef, data: UnsafeMutableRawPointer, dataLength: UnsafeMutablePointer<Int>) -> OSStatus {
-    let fd = Int32(bitPattern: UInt32(UInt(bitPattern: connection)))
-    let requested = dataLength.pointee
-    var totalRead = 0
-    var ptr = data
-
-    while totalRead < requested {
-        let n = Darwin.read(fd, ptr, requested - totalRead)
-        if n > 0 {
-            totalRead += n
-            ptr = ptr.advanced(by: n)
-        } else if n == 0 {
-            // EOF: peer closed socket
-            dataLength.pointee = totalRead
-            return totalRead == requested ? noErr : (totalRead > 0 ? OSStatus(errSSLWouldBlock) : OSStatus(errSSLClosedGraceful))
-        } else {
-            let err = errno
-            if err == EINTR {
-                continue
-            }
-            if err == EAGAIN || err == EWOULDBLOCK {
-                // If we already started reading a TLS record, wait briefly for remaining segment
-                if totalRead > 0 {
-                    var pollFd = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
-                    let pollRes = Darwin.poll(&pollFd, 1, 10)
-                    if pollRes > 0 && (pollFd.revents & Int16(POLLIN)) != 0 {
-                        continue
-                    }
-                }
-                dataLength.pointee = totalRead
-                return OSStatus(errSSLWouldBlock)
-            } else if err == ECONNRESET || err == EPIPE || err == ENOTCONN || err == ESHUTDOWN {
-                dataLength.pointee = totalRead
-                return totalRead > 0 ? OSStatus(errSSLWouldBlock) : OSStatus(errSSLClosedGraceful)
-            }
-            dataLength.pointee = totalRead
-            return OSStatus(errSSLClosedAbort)
-        }
-    }
-
-    dataLength.pointee = totalRead
-    return noErr
-}
-
-private func kdeSSLWrite(connection: SSLConnectionRef, data: UnsafeRawPointer, dataLength: UnsafeMutablePointer<Int>) -> OSStatus {
-    let fd = Int32(bitPattern: UInt32(UInt(bitPattern: connection)))
-    let requested = dataLength.pointee
-    var totalWritten = 0
-    var ptr = data
-
-    while totalWritten < requested {
-        let n = Darwin.write(fd, ptr, requested - totalWritten)
-        if n > 0 {
-            totalWritten += n
-            ptr = ptr.advanced(by: n)
-        } else if n == 0 {
-            dataLength.pointee = totalWritten
-            return totalWritten == requested ? noErr : OSStatus(errSSLClosedGraceful)
-        } else {
-            let err = errno
-            if err == EINTR {
-                continue
-            }
-            if err == EAGAIN || err == EWOULDBLOCK {
-                if totalWritten > 0 {
-                    var pollFd = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
-                    let pollRes = Darwin.poll(&pollFd, 1, 10)
-                    if pollRes > 0 && (pollFd.revents & Int16(POLLOUT)) != 0 {
-                        continue
-                    }
-                }
-                dataLength.pointee = totalWritten
-                return OSStatus(errSSLWouldBlock)
-            } else if err == EPIPE || err == ECONNRESET || err == ESHUTDOWN {
-                dataLength.pointee = totalWritten
-                return OSStatus(errSSLClosedGraceful)
-            }
-            dataLength.pointee = totalWritten
-            return OSStatus(errSSLClosedAbort)
-        }
-    }
-
-    dataLength.pointee = totalWritten
-    return noErr
-}
-
 public protocol DeviceConnectionDelegate: AnyObject, Sendable {
     func deviceConnectionDidConnect(_ connection: DeviceConnection)
     func deviceConnectionDidDisconnect(_ connection: DeviceConnection, error: Error?)
@@ -109,6 +23,7 @@ public final class DeviceConnection: @unchecked Sendable {
     private static let maxPacketBytes = 32 * 1024 * 1024
     private static let handshakeTimeout: TimeInterval = 10
     private static let writeTimeout: TimeInterval = 15
+    private static let preTrustPacketTypes: Set<String> = ["kdeconnect.identity", "kdeconnect.pair"]
 
     public let host: String
     public let port: Int
@@ -264,12 +179,14 @@ public final class DeviceConnection: @unchecked Sendable {
             }
         }
 
-        if let packet = try? NetworkPacket.unserialize(from: lineData) {
-            TetherLog("[DeviceConnection] Received incoming plaintext connection packet from \(packet.string(for: "deviceId") ?? "unknown")")
-            self.targetDeviceId = packet.string(for: "deviceId")
-        } else {
-            TetherLog("[DeviceConnection] Failed to parse incoming connection packet: \(String(data: lineData, encoding: .utf8) ?? "")")
+        guard let packet = try? NetworkPacket.unserialize(from: lineData),
+              let info = DeviceInfo.from(packet: packet) else {
+            TetherLog("[DeviceConnection] Dropping \(host): invalid identity line")
+            disconnect()
+            return
         }
+        TetherLog("[DeviceConnection] Received incoming plaintext connection packet from \(info.deviceId)")
+        self.targetDeviceId = info.deviceId
 
         // Incoming connection starts SSL in CLIENT mode (KDE Connect v8 protocol inversion)
         self.startTLS(isServer: false)
@@ -282,21 +199,10 @@ public final class DeviceConnection: @unchecked Sendable {
         let flags = fcntl(socketFD, F_GETFL, 0)
         _ = fcntl(socketFD, F_SETFL, flags | O_NONBLOCK)
 
-        guard let ctx = SSLCreateContext(kCFAllocatorDefault, isServer ? .serverSide : .clientSide, .streamType) else {
+        guard let ctx = SocketTLS.makeContext(isServer: isServer, fd: socketFD) else {
             TetherLog("[DeviceConnection] Failed to create SSLContext")
             disconnect()
             return
-        }
-
-        SSLSetIOFuncs(ctx, kdeSSLRead, kdeSSLWrite)
-        SSLSetConnection(ctx, SSLConnectionRef(bitPattern: UInt(UInt32(bitPattern: socketFD))))
-        SSLSetCertificate(ctx, [DeviceIdentity.shared.secIdentity] as CFArray)
-        if isServer {
-            SSLSetClientSideAuthenticate(ctx, .alwaysAuthenticate)
-            SSLSetSessionOption(ctx, .breakOnClientAuth, true)
-        } else {
-            SSLSetSessionOption(ctx, .breakOnServerAuth, true)
-            SSLSetSessionOption(ctx, .breakOnCertRequested, true)
         }
 
         let status = SocketTLS.handshake(ctx, fd: socketFD, deadline: Date().addingTimeInterval(Self.handshakeTimeout))
@@ -659,6 +565,10 @@ public final class DeviceConnection: @unchecked Sendable {
         guard let data = try? packet.serialize() else { return }
         connectionQueue.async { [weak self] in
             guard let self, let ctx = self.sslContext, !self.isClosed else { return }
+            guard self.pairState == .paired || Self.preTrustPacketTypes.contains(packet.type) else {
+                TetherLog("[DeviceConnection] Not sending \(packet.type) to unverified peer \(self.host)")
+                return
+            }
 
             let status = SocketTLS.writeAll(ctx, fd: self.socketFD, data, deadline: Date().addingTimeInterval(Self.writeTimeout))
             if status != noErr {

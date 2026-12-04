@@ -16,7 +16,6 @@ public final class FindMyPhonePlugin: TetherPlugin, @unchecked Sendable {
     public func onConnected(connection: DeviceConnection) {}
     public func onDisconnected(connection: DeviceConnection) {}
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
-        guard packet.type == "kdeconnect.findmyphone.request" else { return }
         let name = connection.peerDeviceInfo?.deviceName ?? "Your phone"
         Task { @MainActor in MacRinger.shared.toggle(from: name) }
     }

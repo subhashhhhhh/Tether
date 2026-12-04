@@ -15,7 +15,6 @@ nonisolated enum UpdateFailure: LocalizedError, Equatable {
     case checksumMismatch
     case extractFailed
     case noAppInArchive
-    case quarantined
     case wrongApp
     case versionMismatch(expected: String, found: String)
     case untrustedSignature
@@ -27,7 +26,6 @@ nonisolated enum UpdateFailure: LocalizedError, Equatable {
         case .download(let reason): "The download failed: \(reason)"
         case .checksumMismatch: "The download was damaged. Try again."
         case .extractFailed, .noAppInArchive: "The download didn't contain a usable copy of Tether."
-        case .quarantined: "macOS kept the download quarantined, so it wasn't installed."
         case .wrongApp: "The download isn't Tether."
         case .versionMismatch(let expected, let found): "Expected Tether \(expected) but the download is \(found)."
         case .untrustedSignature: "The download isn't signed by Tether's developer, so it wasn't installed."
@@ -189,9 +187,8 @@ nonisolated struct UpdateInstaller: Sendable {
     }
 
     private func verify(_ staged: URL, is release: AvailableRelease) throws {
-        // A file Tether downloads itself isn't quarantined, but check rather than assume.
+        // A file Tether downloads itself isn't quarantined; clear it in case.
         Quarantine.clear(from: staged)
-        guard !Quarantine.isSet(on: staged) else { throw UpdateFailure.quarantined }
 
         // Read from disk, not through Bundle, whose cache could answer for the running copy.
         let plistURL = staged.appendingPathComponent("Contents/Info.plist")
@@ -210,13 +207,6 @@ nonisolated struct UpdateInstaller: Sendable {
 
 nonisolated enum Quarantine {
     private static let attribute = "com.apple.quarantine"
-
-    static func isSet(on url: URL) -> Bool {
-        url.withUnsafeFileSystemRepresentation { path in
-            guard let path else { return false }
-            return getxattr(path, attribute, nil, 0, 0, XATTR_NOFOLLOW) >= 0
-        }
-    }
 
     /// Unzipping a quarantined archive marks every file, not just the bundle.
     static func clear(from root: URL) {
@@ -239,10 +229,10 @@ nonisolated enum Relauncher {
     static func relaunchAfterExit(_ bundleURL: URL) {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        let quoted = bundleURL.path.replacingOccurrences(of: "'", with: "'\\''")
+        // Values go in as $1 and $2, so the path needs no quoting.
         process.arguments = [
-            "-c",
-            "while /bin/kill -0 \(getpid()) 2>/dev/null; do /bin/sleep 0.2; done; /usr/bin/open '\(quoted)'"
+            "-c", #"while /bin/kill -0 "$1" 2>/dev/null; do /bin/sleep 0.2; done; /usr/bin/open "$2""#,
+            "sh", String(getpid()), bundleURL.path
         ]
         try? process.run()
     }

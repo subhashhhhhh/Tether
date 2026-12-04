@@ -46,7 +46,6 @@ public final class MacVolumePlugin: TetherPlugin, @unchecked Sendable {
     }
 
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
-        guard packet.type == Self.requestType else { return }
         queue.async {
             if packet.has("requestSinks") {
                 TetherLog("[MacVolume] \(connection.peerDeviceInfo?.deviceName ?? "Phone") asked for this Mac's volume")

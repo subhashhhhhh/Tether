@@ -42,8 +42,7 @@ final class PhoneMount {
 
     init(deviceId: String, name: String, router: PhoneFilesRouter) {
         self.deviceId = deviceId
-        // A slash would split the path; macOS shows ":" for "/" in names anyway.
-        self.name = name.replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: .whitespaces)
+        self.name = Self.mountName(name)
         mountPoint = Self.mountsDirectory.appendingPathComponent(self.name, isDirectory: true)
         server = PhoneNFSServer(name: self.name, deviceId: deviceId, router: router)
     }
@@ -101,6 +100,11 @@ final class PhoneMount {
     }
 
     // MARK: - Helpers
+
+    /// The phone's name as one safe path component: no "/", no leading dot, never "..".
+    static func mountName(_ name: String?) -> String {
+        SafeFilename.sanitize(name?.replacingOccurrences(of: "/", with: "-"), fallback: "Phone")
+    }
 
     /// Unmounts with the system call rather than diskutil, which waits on a
     /// server that's gone. Tries politely first, then forces it (an open file

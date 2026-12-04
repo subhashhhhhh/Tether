@@ -57,7 +57,6 @@ public final class MacMediaPlugin: TetherPlugin, @unchecked Sendable {
     }
 
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
-        guard packet.type == Self.requestType else { return }
         queue.async { self.handle(packet, from: connection) }
     }
 

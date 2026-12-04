@@ -156,7 +156,7 @@ public final class ContactsPlugin: ObservableObject, TetherPlugin, @unchecked Se
     }
 
     private static func directory(for deviceId: String) -> URL {
-        root.appendingPathComponent(deviceId.filter { $0.isLetter || $0.isNumber || $0 == "_" }, isDirectory: true)
+        root.appendingPathComponent(deviceId, isDirectory: true)
     }
 
     private static func indexFile(_ deviceId: String) -> URL {

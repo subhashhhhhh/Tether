@@ -48,8 +48,7 @@ public final class RemoteVolumePlugin: ObservableObject, TetherPlugin, @unchecke
     }
 
     public func handlePacket(connection: DeviceConnection, packet: NetworkPacket) {
-        guard packet.type == "kdeconnect.systemvolume",
-              let deviceId = connection.peerDeviceInfo?.deviceId else { return }
+        guard let deviceId = connection.peerDeviceInfo?.deviceId else { return }
 
         // Full list refresh.
         let listed = packet.objectArray(for: "sinkList")
