@@ -91,8 +91,8 @@ struct MessagesPane: View {
 
     /// Selects the conversation a new message started, once the phone reports it.
     private func selectPendingThread() {
-        guard let pendingRecipient, let key = ContactBook.key(for: pendingRecipient),
-              let thread = device.smsThreads.first(where: { $0.addresses.count == 1 && ContactBook.key(for: $0.addresses[0]) == key })
+        guard let pendingRecipient,
+              let thread = device.smsThreads.first(where: { $0.addresses.count == 1 && ContactBook.isSameNumber($0.addresses[0], pendingRecipient) })
         else { return }
         selectedThreadId = thread.id
         self.pendingRecipient = nil
@@ -149,6 +149,21 @@ struct MessagesPane: View {
             }
             .listStyle(.inset)
             .scrollContentBackground(.hidden)
+
+            if device.contacts.isEmpty {
+                // The phone only shares contacts once its Contacts Synchronizer
+                // plugin is on and allowed to read them; until then every
+                // conversation shows a bare number.
+                Label {
+                    Text("To see names, open KDE Connect on \(device.name), go to this Mac's plugin settings, and turn on Contacts Synchronizer.")
+                } icon: {
+                    Image(systemName: "person.crop.circle.badge.questionmark")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 }
@@ -259,8 +274,12 @@ private struct MessageList: View {
                         .foregroundStyle(.secondary)
                         .padding(.top, 14)
                         .padding(.bottom, 6)
-                    ForEach(group.messages) { message in
-                        MessageBubble(message: message)
+                    ForEach(Array(group.messages.enumerated()), id: \.element.id) { index, message in
+                        MessageBubble(
+                            message: message,
+                            senderName: thread.showsSender(of: message, after: index > 0 ? group.messages[index - 1] : nil)
+                                ? message.sender.map(device.name(for:)) : nil
+                        )
                     }
                 }
             }
@@ -328,8 +347,24 @@ private struct MessageComposer: View {
 
 private struct MessageBubble: View {
     let message: SMSMessage
+    /// Shown above an incoming message in a group, so you know who wrote it.
+    var senderName: String?
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let senderName {
+                Text(senderName)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.leading, 12)
+                    .padding(.top, 6)
+            }
+            bubble
+        }
+    }
+
+    private var bubble: some View {
         HStack {
             if message.isOutgoing { Spacer(minLength: 80) }
 
@@ -403,13 +438,13 @@ private struct NewConversationView: View {
     /// The text in the To field when it's a phone number.
     private var typedNumber: String? {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
-        return ContactBook.key(for: trimmed) == nil ? nil : trimmed
+        return ContactBook.isPhoneNumber(trimmed) ? trimmed : nil
     }
 
     /// The one-to-one conversation already held with the recipient.
     private var existingThread: SMSConversation? {
-        guard let recipient, let key = ContactBook.key(for: recipient.number) else { return nil }
-        return device.smsThreads.first { $0.addresses.count == 1 && ContactBook.key(for: $0.addresses[0]) == key }
+        guard let recipient else { return nil }
+        return device.smsThreads.first { $0.addresses.count == 1 && ContactBook.isSameNumber($0.addresses[0], recipient.number) }
     }
 
     var body: some View {

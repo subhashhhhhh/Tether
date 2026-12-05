@@ -197,7 +197,12 @@ public final class DeviceViewModel: Identifiable, Hashable {
     /// The thread's people by name where the phone's contacts know them.
     func title(for thread: SMSConversation) -> String {
         guard !thread.addresses.isEmpty else { return thread.title }
-        return thread.addresses.map { contacts.contact(for: $0)?.name ?? $0 }.joined(separator: ", ")
+        return thread.addresses.map(name(for:)).joined(separator: ", ")
+    }
+
+    /// A contact's name for the number, or the number when no contact has it.
+    func name(for address: String) -> String {
+        contacts.contact(for: address)?.name ?? address
     }
 
     /// The contact photo for a one-to-one thread.

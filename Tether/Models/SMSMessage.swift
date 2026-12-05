@@ -49,6 +49,12 @@ public struct SMSMessage: Identifiable, Sendable, Equatable {
         type == 2
     }
 
+    /// Who sent an incoming message. The phone lists the sender first;
+    /// outgoing messages list only recipients.
+    public var sender: String? {
+        isOutgoing ? nil : addresses.first
+    }
+
     public var formattedTime: String {
         let formatter = DateFormatter()
         let calendar = Calendar.current
