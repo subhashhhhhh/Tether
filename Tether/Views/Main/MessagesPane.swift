@@ -274,8 +274,12 @@ private struct MessageList: View {
                         .foregroundStyle(.secondary)
                         .padding(.top, 14)
                         .padding(.bottom, 6)
-                    ForEach(group.messages) { message in
-                        MessageBubble(message: message)
+                    ForEach(Array(group.messages.enumerated()), id: \.element.id) { index, message in
+                        MessageBubble(
+                            message: message,
+                            senderName: thread.showsSender(of: message, after: index > 0 ? group.messages[index - 1] : nil)
+                                ? message.sender.map(device.name(for:)) : nil
+                        )
                     }
                 }
             }
@@ -343,8 +347,24 @@ private struct MessageComposer: View {
 
 private struct MessageBubble: View {
     let message: SMSMessage
+    /// Shown above an incoming message in a group, so you know who wrote it.
+    var senderName: String?
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let senderName {
+                Text(senderName)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.leading, 12)
+                    .padding(.top, 6)
+            }
+            bubble
+        }
+    }
+
+    private var bubble: some View {
         HStack {
             if message.isOutgoing { Spacer(minLength: 80) }
 

@@ -30,6 +30,19 @@ public struct SMSConversation: Identifiable, Sendable, Equatable {
         return "Conversation \(threadId)"
     }
 
+    /// More than one other person takes part.
+    public var isGroup: Bool {
+        addresses.count > 1
+    }
+
+    /// Whether a message in a group carries its sender's name: incoming, and
+    /// not straight after another message from the same person.
+    public func showsSender(of message: SMSMessage, after previous: SMSMessage?) -> Bool {
+        guard isGroup, let sender = message.sender else { return false }
+        guard let previousSender = previous?.sender else { return true }
+        return !ContactBook.isSameNumber(sender, previousSender)
+    }
+
     public var snippet: String {
         lastMessage?.body ?? ""
     }
